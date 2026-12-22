@@ -50,6 +50,37 @@
   }
 }
 
+@layer components {
+  .pipe-row { @apply rounded-xl border border-slate-200 bg-white p-4; }
+  .pipe-lane { @apply flex items-center gap-3; }
+  .pipe-lane-name { @apply w-24 shrink-0 text-right text-[11px] font-medium text-slate-600; }
+  .pipe-track { @apply relative h-6 flex-1 rounded-md bg-slate-100; }
+  .seg { @apply absolute top-0 flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[11px] font-semibold text-white; }
+  .seg-label { @apply truncate; }
+  .seg-asr { background: #0f766e; }
+  .seg-endpoint { background: #64748b; }
+  .seg-wait { background: #cbd5e1; color: #334155; }
+  .seg-llm { background: #7c3aed; }
+  .seg-tool { background: #db2777; z-index: 1; }
+  .seg-guard { background: #0f172a; }
+  .seg-error { background: #b91c1c; }
+  .seg-tts { background: #d97706; }
+  .seg-tick { @apply absolute top-0 h-6 w-0.5 bg-white/80; }
+  .pipe-marker { @apply absolute -top-1 z-10 h-8 w-0.5 bg-rose-600; }
+  .pipe-marker::before { content: ""; @apply absolute -left-[3px] -top-1 h-2 w-2 rounded-full bg-rose-600; }
+  .pipe-axis { @apply ml-[6.75rem] flex justify-between font-mono text-[10px] text-slate-500; }
+  .pipe-chip { @apply inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-slate-700; }
+  .pipe-chip b { @apply font-mono font-semibold; }
+  .chip-asr { @apply border-teal-200 bg-teal-50; }
+  .chip-endpoint { @apply border-slate-200 bg-slate-50; }
+  .chip-llm { @apply border-violet-200 bg-violet-50; }
+  .chip-tool { @apply border-pink-200 bg-pink-50; }
+  .chip-tts { @apply border-amber-200 bg-amber-50; }
+  .chip-net { @apply border-sky-200 bg-sky-50; }
+  .seg-guard-chip { @apply border-rose-200 bg-rose-50 text-rose-800; }
+  .legend-dot { @apply inline-block h-2.5 w-2.5 rounded-sm; }
+}
+
 @layer base {
   :focus-visible {
     @apply outline-none ring-2 ring-indigo-600 ring-offset-2;

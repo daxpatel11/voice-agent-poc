@@ -41,9 +41,9 @@ def get_llm(
 ) -> LLMProvider:
     """Per-request LLM: the user's own key/provider from the browser if sent, else the server's configuration."""
     if x_llm_provider == "demo":
-        from .demo_llm import ScriptedDemoLLM
+        from .demo_llm import PacedDemoLLM
 
-        return ScriptedDemoLLM()
+        return PacedDemoLLM()
     if x_llm_key:
         preset = PRESETS.get(x_llm_provider or "openai")
         if not preset or not preset.needs_key:

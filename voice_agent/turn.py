@@ -100,6 +100,10 @@ async def run_turn(
     reply_parts: list[str] = []
     tools_used: list[str] = []
     notes: list[str] = []
+    spans: list[dict[str, Any]] = []  # server-side stage timings for the pipeline view
+
+    def ms() -> float:
+        return round((time.perf_counter() - t0) * 1000, 1)
 
     if state.ended:
         yield {"type": "error", "code": "call_ended", "message": "This call has already ended."}
@@ -125,9 +129,11 @@ async def run_turn(
     # Deterministic guardrails first: they must work even if the LLM misbehaves or is down.
     if user_text and is_opt_out(user_text):
         state.ended, state.opted_out, state.end_reason = True, True, "opt_out"
+        spans.append({"kind": "guard", "name": "opt-out (no LLM)", "start_ms": ms(), "end_ms": ms()})
         yield canned("opt_out")
     elif state.turns >= MAX_TURNS_PER_CALL:
         state.ended, state.end_reason = True, "max_turns"
+        spans.append({"kind": "guard", "name": "max turns (no LLM)", "start_ms": ms(), "end_ms": ms()})
         yield canned("too_long")
     else:
         if not history and not user_text:
@@ -146,7 +152,11 @@ async def run_turn(
                 splitter = SentenceSplitter()
                 round_text = ""
                 calls: list[ToolCall] = []
+                span: dict[str, Any] = {"kind": "llm", "name": f"LLM round {sum(sp['kind'] == 'llm' for sp in spans) + 1}", "start_ms": ms(), "first_token_ms": None}
+                spans.append(span)
                 async for ev in llm.stream(messages, tool_schemas):
+                    if span["first_token_ms"] is None:
+                        span["first_token_ms"] = ms()
                     if isinstance(ev, TextDelta):
                         round_text += ev.text
                         for sentence in splitter.feed(ev.text):
@@ -159,6 +169,8 @@ async def run_turn(
                     if first_sentence_ms is None:
                         first_sentence_ms = (time.perf_counter() - t0) * 1000
                     yield _sentence_event(sentence, state, agent)
+                span["end_ms"] = ms()
+                span["tool_calls"] = [c.name for c in calls]
                 if round_text.strip():
                     reply_parts.append(round_text.strip())
                 if not calls:
@@ -176,17 +188,23 @@ async def run_turn(
                 for call in calls:
                     args = call.parsed_args()
                     tool = tools.get(call.name)
+                    tool_span = {"kind": "tool", "name": call.name, "start_ms": ms()}
                     try:
                         result = tool.handler(ctx, args) if tool else {"error": f"Tool {call.name!r} is not allowed."}
                     except Exception as exc:  # noqa: BLE001 - a broken tool must not kill the call
                         log.exception("tool %s failed", call.name)
                         result = {"error": f"Tool failed: {exc.__class__.__name__}"}
+                    tool_span["end_ms"] = ms()
+                    spans.append(tool_span)
                     tools_used.append(call.name)
                     yield {"type": "tool", "name": call.name, "args": args, "result": result}
                     messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result, ensure_ascii=False)})
                 if state.ended and reply_parts:
                     break  # goodbye already spoken; no need for another LLM round
         except Exception as exc:  # noqa: BLE001
+            if spans and "end_ms" not in spans[-1]:
+                spans[-1]["end_ms"] = ms()
+                spans[-1]["error"] = True
             log.warning("LLM failure on call %s: %s", state.call_id, scrub_secrets(str(exc)))
             yield _llm_error_event(exc)
             if not reply_parts:
@@ -207,10 +225,19 @@ async def run_turn(
                 "turn": state.turns,
                 "first_sentence_ms": round(first_sentence_ms) if first_sentence_ms else None,
                 "total_ms": round((time.perf_counter() - t0) * 1000),
+                "trace_id": f"{state.call_id}-t{state.turns}",
                 "tools": tools_used,
+                "spans": spans,
                 "ended": state.ended,
                 "language": state.language,
             }
         )
     )
+    yield {
+        "type": "metrics",
+        "trace_id": f"{state.call_id}-t{state.turns}",
+        "first_sentence_ms": round(first_sentence_ms, 1) if first_sentence_ms is not None else None,
+        "total_ms": ms(),
+        "spans": spans,
+    }
     yield {"type": "end", "state": state, "reply": reply}

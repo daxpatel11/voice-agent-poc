@@ -6,6 +6,7 @@ It is intentionally simple keyword logic, not a model.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any, AsyncIterator
@@ -136,3 +137,22 @@ def _item(facts: dict[str, Any]) -> str:
 def _eta(facts: dict[str, Any]) -> str:
     order = facts.get("order") or ((facts.get("orders") or [None])[-1] or {})
     return order.get("delivery_estimate", "soon")
+
+
+class PacedDemoLLM(ScriptedDemoLLM):
+    """The scripted demo at a realistic LLM pace (first-token delay + per-word streaming), so the
+    pipeline view shows what streaming buys you. Tests use the instant ScriptedDemoLLM."""
+
+    def __init__(self, first_token_s: float = 0.35, per_word_s: float = 0.03):
+        self.first_token_s = first_token_s
+        self.per_word_s = per_word_s
+
+    async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
+        await asyncio.sleep(self.first_token_s)
+        async for ev in super().stream(messages, tools):
+            if isinstance(ev, TextDelta):
+                for word in re.findall(r"\S+\s*", ev.text):
+                    yield TextDelta(word)
+                    await asyncio.sleep(self.per_word_s)
+            else:
+                yield ev

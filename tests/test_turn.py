@@ -105,3 +105,18 @@ async def test_history_is_capped(agent, repo, bad_history_len):
     sent = llm.calls[0]
     assert len(sent) <= 1 + 40 + 1
     assert all(len(m["content"]) <= 1000 for m in sent[1:-1])
+
+
+async def test_metrics_event_reports_llm_and_tool_spans(agent, repo):
+    from voice_agent.llm import FakeLLM, TextDelta, ToolCall
+    from voice_agent.turn import new_state, run_turn
+
+    llm = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("You left an iPad mini. Want a deal?")]])
+    events = [e async for e in run_turn(agent, new_state(agent), [], "", llm, repo)]
+    metrics = next(e for e in events if e["type"] == "metrics")
+    assert [s["kind"] for s in metrics["spans"]] == ["llm", "tool", "llm"]
+    assert metrics["spans"][0]["tool_calls"] == ["get_cart"]
+    assert all(s["end_ms"] >= s["start_ms"] for s in metrics["spans"])
+    assert metrics["spans"][2]["first_token_ms"] is not None and metrics["first_sentence_ms"] is not None
+    assert metrics["trace_id"].endswith("-t1")
+    assert events[-1]["type"] == "end"  # metrics comes right before the (internal) end event

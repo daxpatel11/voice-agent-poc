@@ -9,6 +9,8 @@ const END_OF_SPEECH_MS = 900;     // silence after a final result before we send
 const STALE_PARTIAL_MS = 2200;    // partial with no final for this long is treated as final
 const PREV_TURN_WAIT_MS = 4000;   // wait for the previous stream (to get its state token) before sending
 
+const now = () => performance.now();
+
 const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 
 export class VoiceSession {
@@ -49,6 +51,10 @@ export class VoiceSession {
     this._spokenThisTurn = [];
     this._pendingReply = null;
     this._segEcho = null; // echo classification of the current recognition segment
+    // Per-turn pipeline timings (performance.now() ms). See ui.onTurnMetrics.
+    this._uttStartAt = null;   // first partial/final of the user's utterance (ASR streaming starts)
+    this._lastFinalAt = null;  // last final ASR result (≈ user stopped speaking)
+    this._timing = null;       // the turn being measured
   }
 
   get locale() {
@@ -105,7 +111,7 @@ export class VoiceSession {
     if (!this.active || !text.trim()) return;
     if (this.paused) this.resume();
     this._bargeIn();
-    this._sendTurn(text.trim());
+    this._sendTurn(text.trim(), { typed: true });
   }
 
   // ---- STT handling -------------------------------------------------------
@@ -128,6 +134,7 @@ export class VoiceSession {
 
   _onPartial(text) {
     if (this.paused || this.ended || this._isEcho(text)) return;
+    this._uttStartAt ??= now();
     this._bargeIn();
     this._partial = text;
     this.ui.onUserPartial((this._utterance + " " + text).trim());
@@ -140,6 +147,8 @@ export class VoiceSession {
     const echo = !text || this._isEcho(text);
     this._segEcho = null;
     if (this.paused || this.ended || echo) return;
+    this._uttStartAt ??= now();
+    this._lastFinalAt = now();
     this._bargeIn();
     clearTimeout(this._staleTimer);
     this._partial = "";
@@ -148,8 +157,10 @@ export class VoiceSession {
     clearTimeout(this._eosTimer);
     this._eosTimer = setTimeout(() => {
       const said = this._utterance;
+      const asr = { speechStart: this._uttStartAt, asrFinal: this._lastFinalAt, endpoint: now() };
       this._utterance = "";
-      if (said) this._sendTurn(said);
+      this._uttStartAt = this._lastFinalAt = null;
+      if (said) this._sendTurn(said, asr);
     }, END_OF_SPEECH_MS);
   }
 
@@ -160,6 +171,7 @@ export class VoiceSession {
 
   _bargeIn() {
     if (!this._agentAudible()) return;
+    if (this._timing && !this._timing.interruptedAt) this._timing.interruptedAt = now();
     this._interrupted = true;
     this._stopSpeaking();
     this.ui.onBargeIn?.();
@@ -169,7 +181,7 @@ export class VoiceSession {
 
   // ---- Turns ----------------------------------------------------------------
 
-  async _sendTurn(userText) {
+  async _sendTurn(userText, asr = {}) {
     const seq = ++this._turnSeq;
     // Let the previous stream finish (it carries the new state token); abort if it takes too long.
     if (this._inflight) {
@@ -179,6 +191,7 @@ export class VoiceSession {
     }
     if (seq !== this._turnSeq || this.ended) return; // superseded by a newer utterance
 
+    this._timing = { seq, userText, ...asr, request: now(), tools: [] };
     if (userText) {
       this.ui.onUserFinal(userText);
       this.history.push({ role: "user", content: userText });
@@ -212,6 +225,14 @@ export class VoiceSession {
   }
 
   _onEvent(seq, ev) {
+    const t = this._timing?.seq === seq ? this._timing : null;
+    if (t) {
+      t.firstByte ??= now();
+      if (ev.type === "sentence") t.firstSentence ??= now();
+      if (ev.type === "tool") t.tools.push({ name: ev.name, at: now() });
+      if (ev.type === "done") t.done = now();
+      if (ev.type === "metrics") t.server = ev;
+    }
     switch (ev.type) {
       case "sentence":
         if (this._interrupted || this.paused || !this.tts.supported) {
@@ -260,10 +281,15 @@ export class VoiceSession {
     this._speakingNow = item;
     norm(item.text).forEach((w) => this._recentAgentWords.add(w));
     this._setStatus("speaking");
+    const t = this._timing?.seq === item.seq ? this._timing : null;
     await this.tts.speak(item.text, item.locale, {
-      onStart: () => this._showSentence(item.seq, item),
+      onStart: () => {
+        if (t) t.firstAudio ??= now();
+        this._showSentence(item.seq, item);
+      },
       onBoundary: () => this.orb.bumpSpeaker(),
     });
+    if (t && !t.interruptedAt) t.audioEnd = now();
     if (this._speakingNow === item) this._speakingNow = null;
     if (this._queue.length) this._pump();
     else this._finishTurnIfIdle();
@@ -277,6 +303,11 @@ export class VoiceSession {
 
   _finishTurnIfIdle() {
     if (!this._streamDone || this._agentAudible()) return;
+    if (this._timing) {
+      this._timing.done ??= now();
+      this.ui.onTurnMetrics?.(this._timing);
+      this._timing = null;
+    }
     if (this._pendingReply !== null || this._spokenThisTurn.length) {
       // History records what the user actually heard (barge-in truncates it).
       const heard = this._interrupted ? this._spokenThisTurn.join(" ") + " …" : this._pendingReply || this._spokenThisTurn.join(" ");

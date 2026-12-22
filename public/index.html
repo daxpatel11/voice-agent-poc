@@ -85,6 +85,31 @@
         </section>
       </div>
     </div>
+
+    <details id="pipeline" open class="mt-6 rounded-2xl border-4 border-slate-200 bg-slate-50">
+      <summary class="cursor-pointer select-none px-6 py-4 text-[15px] font-medium">
+        Turn pipeline <span class="font-normal text-slate-600">· live timings for every turn (streaming vs batch)</span>
+      </summary>
+      <div class="px-6 pb-6">
+        <p class="text-sm text-slate-700">
+          Users feel <b>time to first audio</b>. Batch would wait for each stage to finish:
+          ASR → full LLM reply → TTS. Here, each stage starts on the previous stage's <i>first</i> output.
+          ASR streams partials while you speak, and the LLM streams sentences.
+          TTS speaks sentence 1 while the rest are still being generated.
+        </p>
+        <ul class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Legend">
+          <li><span class="legend-dot seg-endpoint"></span> endpoint (silence wait)</li>
+          <li><span class="legend-dot seg-asr"></span> ASR</li>
+          <li><span class="legend-dot seg-llm"></span> LLM (white tick = first token)</li>
+          <li><span class="legend-dot seg-tool"></span> tool call</li>
+          <li><span class="legend-dot seg-tts"></span> TTS</li>
+          <li><span class="legend-dot bg-rose-600"></span> first audio</li>
+        </ul>
+        <p id="pipeline-summary" class="mt-3 text-sm" aria-live="polite"></p>
+        <p id="pipeline-empty" class="mt-4 text-sm text-slate-600">Start a call. Each turn's timeline will appear here, newest first.</p>
+        <ol id="pipeline-list" class="mt-4 space-y-3"></ol>
+      </div>
+    </details>
   </main>
 
   <dialog id="code-dialog" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">

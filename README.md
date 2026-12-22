@@ -80,6 +80,23 @@ LLM_PROVIDER=fake uv run uvicorn api.index:app --port 8000
 | `STATE_SECRET` | random per process | **Required in production.** It must be the same on every instance |
 | `DEMO_ACCESS_CODE` | empty | If set, the UI asks for it and the API rejects turns without it. This protects your key on a public URL |
 
+## Turn pipeline (latency view)
+
+The **Turn pipeline** panel under the call shows one timeline per turn, built from real measurements. The rows are:
+
+| Lane | What's measured | Where |
+|---|---|---|
+| Mic · ASR | first partial → last final result (streams while you speak), then the endpoint silence wait (900 ms) | browser |
+| LLM · tools | each LLM round (white tick = first token) and each tool call | server `metrics` SSE event |
+| TTS | first audio → last audio (or barge-in) | browser |
+
+- **First audio** is the time from your last recognized word to Simran's first audio.
+- **Batch** is an estimate: what first audio would be if we waited for the full reply before speaking.
+
+Each row shows its trace ID (`<call_id>-t<n>`). The server logs the same ID with the spans as a JSON `turn` log line, so you can match a row to the Vercel or container logs.
+
+The **Scripted demo** provider streams at a realistic LLM pace (~350 ms first token) so the timeline is meaningful without a key.
+
 ## Bring your own API key (in the browser)
 
 Click **AI settings** (top right) and choose a provider: OpenAI, Groq (free tier), Gemini (free tier), or **Scripted demo** (no key). Then paste your key and, optionally, a model name. If the server has no key of its own, the dialog opens automatically when you press Start.

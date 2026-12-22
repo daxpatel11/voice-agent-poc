@@ -3,6 +3,7 @@ import { clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, saveLlmSet
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
 import { VoiceSession } from "./voice.js";
+import { PipelineView } from "./pipeline.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -27,6 +28,7 @@ let agents = [];
 let agent = null;
 let session = null;
 let orb = null;
+let pipeline = null;
 let timer = { started: 0, elapsed: 0, handle: null };
 let agentBubbles = new Map();
 
@@ -202,6 +204,9 @@ const ui = {
     els.lang.textContent = l ? l.name : state.language;
     if (state.handoff) setBanner("A human colleague will call you back shortly.");
   },
+  onTurnMetrics(timing) {
+    pipeline.add(timing);
+  },
   onBargeIn() {
     systemLine("(interrupted)", "guard");
   },
@@ -301,6 +306,7 @@ async function startCall() {
   const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale);
   session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => llmHeaders() });
   agentBubbles = new Map();
+  pipeline.clear();
   els.log.innerHTML = "";
   els.heading.textContent = "Live transcript";
   els.lang.textContent = agent.languages.find((l) => l.code === agent.default_language).name;
@@ -356,6 +362,7 @@ function selectAgent(id) {
 
 async function boot() {
   orb = new Orb($("orb"));
+  pipeline = new PipelineView({ list: $("pipeline-list"), summary: $("pipeline-summary"), empty: $("pipeline-empty") });
   els.callBtn.addEventListener("click", onCallButton);
   els.endBtn.addEventListener("click", () => session?.end("user"));
   els.settingsBtn.addEventListener("click", () => openSettings());

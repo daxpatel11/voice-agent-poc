@@ -9,6 +9,7 @@ Run: uv run pytest -m e2e   (uses the installed Google Chrome; set PW_CHANNEL=ch
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -287,3 +288,23 @@ def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyle
     assert seen["x-llm-key"] == "sk-test-browser-key"
     assert seen["x-llm-provider"] == "openai" and seen["x-llm-model"] == "gpt-4o-mini"
     ctx.close()
+
+
+def test_turn_pipeline_shows_stage_timings(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    rows = page.locator("#pipeline-list > li")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Call connected (greeting)")
+    wait_listening(page)
+    say(page, "Sure")
+    expect(rows).to_have_count(2)
+    newest = rows.first
+    expect(newest).to_contain_text("Turn 2")
+    expect(newest).to_contain_text("first audio")
+    expect(newest).to_contain_text("batch ≈")
+    expect(newest.locator(".seg-asr")).to_have_count(1)
+    expect(newest.locator(".seg-endpoint")).to_have_count(1)
+    expect(newest.locator(".seg-tool")).to_have_count(1)  # get_cart
+    expect(newest.locator(".seg-tts")).to_have_count(1)
+    expect(newest.locator("code")).to_have_text(re.compile(r"-t2$"))
+    expect(page.locator("#pipeline-summary")).to_contain_text("streaming vs")
