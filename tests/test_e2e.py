@@ -1,0 +1,227 @@
+"""Playwright end-to-end tests against a real server (offline scripted LLM) in local Chrome.
+
+Speech APIs are replaced in the page with deterministic fakes so the voice loop (partials, end-of-speech,
+TTS queue, barge-in, pause/resume, language switch) is tested without a microphone or speakers.
+
+Run: uv run pytest -m e2e   (uses the installed Google Chrome; set PW_CHANNEL=chromium to use bundled Chromium)
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+playwright_sync = pytest.importorskip("playwright.sync_api")
+expect = playwright_sync.expect
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+FAKE_SPEECH = r"""
+(() => {
+  window.__spoken = []; window.__cancels = 0; window.__ttsMs = 120;
+  let current = null;
+  const synth = {
+    get speaking() { return !!current; },
+    getVoices: () => [],
+    addEventListener() {},
+    speak(u) {
+      current = u; window.__spoken.push({ text: u.text, lang: u.lang });
+      setTimeout(() => { if (current === u) { u.onstart && u.onstart(); u.onboundary && u.onboundary(); } }, 5);
+      setTimeout(() => { if (current === u) { current = null; u.onend && u.onend(); } }, window.__ttsMs);
+    },
+    cancel() { window.__cancels++; const u = current; current = null; if (u && u.onerror) u.onerror({ error: "interrupted" }); },
+  };
+  Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+
+  window.__recs = [];
+  class FakeRecognition {
+    constructor() { this.lang = "en-US"; window.__recs.push(this); }
+    start() { this.running = true; window.__rec = this; }
+    stop() { this.abort(); }
+    abort() { if (!this.running) return; this.running = false; setTimeout(() => this.onend && this.onend(), 0); }
+    emit(text, isFinal) {
+      const alt = [{ transcript: text }]; alt.isFinal = isFinal;
+      this.onresult && this.onresult({ resultIndex: 0, results: [alt] });
+    }
+  }
+  window.SpeechRecognition = FakeRecognition;
+  window.webkitSpeechRecognition = FakeRecognition;
+  window.__partial = (t) => window.__rec && window.__rec.running && window.__rec.emit(t, false);
+  window.__say = (t) => { if (!window.__rec || !window.__rec.running) return false; window.__rec.emit(t, false); window.__rec.emit(t, true); return true; };
+})();
+"""
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    port = _free_port()
+    env = dict(os.environ, LLM_PROVIDER="fake", STATE_SECRET="e2e", DEMO_ACCESS_CODE="")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api.index:app", "--port", str(port)],
+        cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(url + "/api/health", timeout=0.5)
+            break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        proc.kill()
+        raise RuntimeError("server did not start")
+    yield url
+    proc.terminate()
+    proc.wait(5)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_sync.sync_playwright() as p:
+        channel = os.environ.get("PW_CHANNEL", "chrome")
+        b = p.chromium.launch(
+            channel=None if channel == "chromium" else channel,
+            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+        )
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, base_url):
+    ctx = browser.new_context(base_url=base_url, permissions=["microphone"])
+    ctx.add_init_script(FAKE_SPEECH)
+    pg = ctx.new_page()
+    pg.goto("/")
+    yield pg
+    ctx.close()
+
+
+def say(page, text):
+    page.wait_for_function("() => window.__rec && window.__rec.running")
+    assert page.evaluate("t => window.__say(t)", text)
+
+
+def agent_bubbles(page):
+    return page.locator("#transcript .bubble-agent")
+
+
+def wait_listening(page):
+    expect(page.locator("#status")).to_have_text("Listening…")
+
+
+def test_idle_layout_matches_demo(page):
+    expect(page.locator("#agent-title")).to_have_text("Cart Recovery Nudge")
+    expect(page.locator("#persona-name")).to_have_text("Simran")
+    expect(page.locator("#status")).to_have_text("Press Start Speaking to call Simran.")
+    expect(page.locator("#transcript-heading")).to_have_text("Illustrative transcript")
+    expect(page.get_by_role("button", name="Start a call with Simran")).to_be_enabled()
+    expect(page.get_by_role("log")).to_have_attribute("aria-live", "polite")
+    expect(page.locator(".live-badge")).to_have_count(0)
+
+
+def test_full_voice_call_happy_path(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    expect(agent_bubbles(page).first).to_contain_text("I'm Simran from NovaMart")
+    expect(page.locator(".live-badge")).to_have_text("● Live")
+    expect(page.locator("#timer")).to_be_visible()
+    expect(page.get_by_role("button", name="Pause call")).to_be_visible()
+
+    for i, text in enumerate(["Sure", "Yes", "Yes", "done", "done", "done", "one time payment", "done"], start=2):
+        wait_listening(page)
+        say(page, text)
+        expect(agent_bubbles(page)).to_have_count(i)
+    expect(agent_bubbles(page).last).to_contain_text("within two working days")
+    expect(page.locator("#transcript")).to_contain_text("get_cart")
+    expect(page.locator("#transcript")).to_contain_text("place_order")
+    wait_listening(page)
+    say(page, "No thanks")
+    expect(page.locator("#status")).to_contain_text("Call ended")
+    expect(page.locator("#transcript")).to_contain_text("Demo order NM-")
+    expect(page.get_by_role("button", name="Start a call with Simran")).to_have_text("Start again")
+    spoken = page.evaluate("window.__spoken.map(s => s.text).join(' ')")
+    assert "open the NovaMart app" in spoken and "Have a wonderful day" in spoken
+
+
+def test_partial_transcript_shown_live(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    wait_listening(page)
+    page.evaluate("window.__partial('sure I have')")
+    expect(page.locator("#partial")).to_contain_text("sure I have")
+
+
+def test_barge_in_stops_tts_immediately(page):
+    page.evaluate("window.__ttsMs = 5000")
+    page.get_by_role("button", name="Start a call with Simran").click()
+    expect(page.locator("#status")).to_contain_text("speaking")
+    page.wait_for_function("() => window.__rec && window.__rec.running")
+    page.evaluate("window.__partial('hold on please')")
+    assert page.evaluate("window.__cancels") >= 1
+    expect(page.locator("#transcript")).to_contain_text("(interrupted)")
+    expect(page.locator("#status")).to_have_text("Listening…")
+
+
+def test_echo_of_agent_voice_does_not_barge_in(page):
+    page.evaluate("window.__ttsMs = 1500")
+    page.get_by_role("button", name="Start a call with Simran").click()
+    page.wait_for_function("() => window.__spoken.some(s => s.text.includes('Simran')) && window.__rec && window.__rec.running")
+    page.evaluate("window.__partial('Simran from')")
+    page.evaluate("window.__say('Simran from NovaMart')")
+    assert page.evaluate("window.__cancels") == 0
+    page.wait_for_timeout(1500)
+    expect(page.locator("#transcript .bubble-user")).to_have_count(0)  # echo never becomes a user turn
+
+
+def test_pause_and_resume(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    wait_listening(page)
+    page.get_by_role("button", name="Pause call").click()
+    expect(page.locator("#status")).to_have_text("Paused")
+    page.wait_for_function("() => !window.__rec.running")
+    t1 = page.locator("#timer").inner_text()
+    page.wait_for_timeout(1300)
+    assert page.locator("#timer").inner_text() == t1
+    page.get_by_role("button", name="Resume call").click()
+    page.wait_for_function("() => window.__rec && window.__rec.running")
+    say(page, "Sure")
+    expect(agent_bubbles(page)).to_have_count(2)
+
+
+def test_language_switch_updates_tts_and_stt_locale(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    wait_listening(page)
+    say(page, "Hindi mein baat karo")
+    expect(agent_bubbles(page).last).to_contain_text("कार्ट")
+    expect(page.locator("#lang-chip")).to_have_text("Hindi")
+    page.wait_for_function("() => window.__rec && window.__rec.running && window.__rec.lang === 'hi-IN'")
+    assert page.evaluate("window.__spoken.at(-1).lang") == "hi-IN"
+    expect(agent_bubbles(page).last).to_have_attribute("lang", "hi")
+
+
+def test_typed_opt_out_ends_call(page):
+    page.get_by_role("button", name="Start a call with Simran").click()
+    wait_listening(page)
+    page.get_by_label("Type a reply instead of speaking").fill("Please stop calling me")
+    page.get_by_role("button", name="Send").click()
+    expect(page.locator("#status")).to_contain_text("You won't be contacted again")
+
+
+def test_keyboard_only_start_and_pause(page):
+    page.locator("#call-btn").focus()
+    page.keyboard.press("Enter")
+    wait_listening(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#status")).to_have_text("Paused")

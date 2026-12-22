@@ -1,0 +1,5 @@
+{
+  "SKU-IPAD-MINI-128": { "estimate_working_days": 2, "estimate_text": "within two working days" },
+  "SKU-AIRFRYER-4L": { "estimate_working_days": 3, "estimate_text": "within three working days" },
+  "default": { "estimate_working_days": 5, "estimate_text": "within five working days" }
+}

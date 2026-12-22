@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voice Agents · NovaMart (demo)</title>
+  <meta name="description" content="Browser-based voice agent demo: Cart Recovery Nudge with Simran." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white text-slate-900 antialiased">
+  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow">Skip to content</a>
+
+  <header class="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+    <div class="flex items-center gap-2">
+      <span class="text-2xl font-semibold tracking-tight">nova<span class="text-emerald-600">mart</span></span>
+      <span class="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">Voice Agents</span>
+    </div>
+    <p class="hidden text-sm text-slate-600 sm:block">Demo · fake data · works best in Chrome or Edge with headphones</p>
+  </header>
+
+  <main id="main" class="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+    <div class="overflow-hidden rounded-2xl border-4 border-slate-200 bg-white shadow-sm">
+      <div class="grid grid-cols-1 lg:h-[38rem] lg:grid-cols-[18rem_1fr_28rem]">
+
+        <!-- (1) Agents -->
+        <nav aria-labelledby="agents-heading" class="border-b border-slate-200 p-6 lg:border-b-0 lg:border-r">
+          <h2 id="agents-heading" class="border-b border-slate-200 pb-4 text-[15px] font-medium">Choose an agent</h2>
+          <ul id="agent-list" class="mt-4 space-y-1" role="list"></ul>
+        </nav>
+
+        <!-- (2) Call -->
+        <section aria-labelledby="agent-title" class="dotted relative flex flex-col items-center justify-center gap-6 bg-slate-50 px-6 py-10">
+          <h1 id="agent-title" class="text-lg font-medium">Loading…</h1>
+
+          <div id="orb" class="orb" data-mode="idle">
+            <div class="orb-glow" aria-hidden="true"></div>
+            <div class="orb-body" aria-hidden="true"><span></span><span></span><span></span></div>
+            <button id="call-btn" type="button" class="call-btn" disabled>Start Speaking</button>
+          </div>
+
+          <div class="flex min-h-[3.5rem] flex-col items-center gap-1 text-center">
+            <p id="timer" role="timer" aria-live="off" class="hidden font-mono text-sm tabular-nums text-slate-700">00:00</p>
+            <p id="status" role="status" class="max-w-[16rem] text-sm text-slate-600"></p>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button id="end-btn" type="button" class="hidden rounded-full border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50">End call</button>
+            <span id="lang-chip" class="hidden rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-300" title="Conversation language"></span>
+          </div>
+          <p id="banner" role="alert" class="hidden max-w-sm rounded-lg bg-amber-50 px-3 py-2 text-center text-sm text-amber-900 ring-1 ring-amber-200"></p>
+        </section>
+
+        <!-- (3) Transcript -->
+        <section aria-labelledby="transcript-heading" class="flex h-[32rem] min-h-0 flex-col border-t lg:h-auto border-slate-200 p-6 lg:border-l lg:border-t-0">
+          <div class="flex items-center justify-between">
+            <h2 id="transcript-heading" class="text-[15px] font-medium">Live transcript</h2>
+            <span class="flex items-center gap-1.5 text-sm text-slate-700">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+              <span id="persona-name">—</span>
+            </span>
+          </div>
+
+          <div id="transcript-scroll" class="relative mt-3 min-h-0 flex-1 overflow-y-auto p-1" tabindex="0" aria-label="Conversation transcript">
+            <p id="transcript-empty" class="absolute inset-0 flex items-center justify-center text-center text-sm text-slate-600">The transcript will appear as the conversation begins.</p>
+            <ol id="transcript" role="log" aria-live="polite" aria-relevant="additions text" class="space-y-3"></ol>
+            <div id="partial" aria-hidden="true" class="mt-3 hidden"></div>
+          </div>
+
+          <form id="text-form" class="mt-4 flex gap-2" autocomplete="off">
+            <label for="text-input" class="sr-only">Type a reply instead of speaking</label>
+            <input id="text-input" type="text" maxlength="500" placeholder="Type a reply…" disabled
+              class="min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm placeholder:text-slate-500 disabled:bg-slate-100" />
+            <button type="submit" id="send-btn" disabled class="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40">Send</button>
+          </form>
+          <label class="mt-3 flex items-center gap-2 text-xs text-slate-600">
+            <input id="show-tools" type="checkbox" class="h-4 w-4 rounded border-slate-400" checked />
+            Show tool calls in transcript
+          </label>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="code-dialog" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">
+    <form method="dialog" class="w-80 space-y-4 p-6">
+      <h2 class="text-base font-semibold">Demo access code</h2>
+      <label for="code-input" class="block text-sm text-slate-700">This demo is protected. Enter the access code you were given.</label>
+      <input id="code-input" type="password" required class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+      <div class="flex justify-end gap-2">
+        <button value="cancel" formnovalidate class="rounded-full px-4 py-2 text-sm">Cancel</button>
+        <button value="ok" class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

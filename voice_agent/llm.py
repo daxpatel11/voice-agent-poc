@@ -1,0 +1,123 @@
+"""LLM provider abstraction over the OpenAI-compatible Chat Completions streaming API."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Protocol, Sequence, Union
+
+import httpx
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # raw JSON string from the model
+
+    def parsed_args(self) -> dict[str, Any]:
+        try:
+            value = json.loads(self.arguments or "{}")
+            return value if isinstance(value, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+
+
+LLMEvent = Union[TextDelta, ToolCall]
+
+
+class LLMError(Exception):
+    pass
+
+
+class LLMProvider(Protocol):
+    def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]: ...
+
+
+class OpenAICompatibleProvider:
+    """Works with OpenAI, Azure OpenAI-compatible gateways, Groq, Gemini (OpenAI endpoint), vLLM, etc."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        auth_header: str = "Authorization",
+        auth_scheme: str = "Bearer",
+        timeout: float = 30.0,
+        temperature: float = 0.4,
+        max_tokens: int = 250,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        if not api_key:
+            raise LLMError("LLM_API_KEY is not set")
+        self._url = f"{base_url.rstrip('/')}/chat/completions"
+        self._headers = {
+            auth_header: f"{auth_scheme} {api_key}".strip() if auth_scheme else api_key,
+            "Content-Type": "application/json",
+        }
+        self._model = model
+        self._timeout = timeout
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._transport = transport
+
+    async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,
+            "stream": True,
+            "temperature": self._temperature,
+            "max_tokens": self._max_tokens,
+        }
+        if tools:
+            payload["tools"] = tools
+        pending: dict[int, dict[str, str]] = {}
+        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
+            async with client.stream("POST", self._url, headers=self._headers, json=payload) as resp:
+                if resp.status_code >= 400:
+                    body = (await resp.aread()).decode(errors="replace")[:300]
+                    raise LLMError(f"LLM HTTP {resp.status_code}: {body}")
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") or {}
+                        if delta.get("content"):
+                            yield TextDelta(delta["content"])
+                        for tc in delta.get("tool_calls") or []:
+                            slot = pending.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                            slot["id"] = tc.get("id") or slot["id"]
+                            fn = tc.get("function") or {}
+                            slot["name"] += fn.get("name") or ""
+                            slot["arguments"] += fn.get("arguments") or ""
+        for index in sorted(pending):
+            slot = pending[index]
+            yield ToolCall(id=slot["id"] or f"call_{index}", name=slot["name"], arguments=slot["arguments"])
+
+
+class FakeLLM:
+    """Test double: replays scripted rounds and records what it was sent. Never touches the network."""
+
+    def __init__(self, rounds: Sequence[Sequence[LLMEvent]]):
+        self._rounds = list(rounds)
+        self.calls: list[list[dict[str, Any]]] = []
+
+    async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
+        self.calls.append([dict(m) for m in messages])
+        if not self._rounds:
+            raise LLMError("FakeLLM ran out of scripted rounds")
+        for event in self._rounds.pop(0):
+            yield event

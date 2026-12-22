@@ -1,0 +1,204 @@
+"""One conversational turn: stateless. Input = history + signed state + user text; output = streamed events."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any, AsyncIterator, Literal
+
+from pydantic import BaseModel, Field
+
+from .agents import AgentConfig
+from .llm import LLMProvider, TextDelta, ToolCall
+from .prompt import build_system_prompt
+from .repository import Repository
+from .state import CallState
+from .text import SentenceSplitter, detect_lang, is_opt_out, redact_payment_data
+from .tools import ToolContext, tools_for
+
+log = logging.getLogger("voice_agent.turn")
+
+MAX_HISTORY_MESSAGES = 40
+MAX_MESSAGE_CHARS = 1000
+MAX_USER_TEXT_CHARS = 500
+MAX_TOOL_ROUNDS = 4
+MAX_TURNS_PER_CALL = 60
+
+CANNED = {
+    "opt_out": {
+        "en": "I'm sorry for the trouble. You won't receive any more calls about this. Have a good day.",
+        "hi": "माफ़ कीजिए, असुविधा के लिए खेद है। आपको इस बारे में अब कोई कॉल नहीं आएगी। आपका दिन शुभ हो।",
+    },
+    "too_long": {
+        "en": "We've been talking for a while, so I'll let you go. A colleague can help you anytime. Goodbye!",
+        "hi": "हमारी बात काफ़ी देर से हो रही है, मैं आपको अब छोड़ती हूँ। कोई भी मदद चाहिए तो हमें कॉल करें। धन्यवाद!",
+    },
+    "llm_error": {
+        "en": "Sorry, I'm having a little trouble on my end. Could you say that again?",
+        "hi": "माफ़ कीजिए, मेरी तरफ़ थोड़ी दिक्कत आ रही है। क्या आप फिर से बोल सकते हैं?",
+    },
+}
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class TurnRequest(BaseModel):
+    history: list[Message] = Field(default_factory=list)
+    state: str | None = None  # signed state token from the previous turn; null on the first turn
+    user_text: str = ""
+
+
+def new_state(agent: AgentConfig) -> CallState:
+    return CallState(agent_id=agent.id, customer_id=agent.customer_id, language=agent.default_language)
+
+
+def _sanitize_history(history: list[Message]) -> list[dict[str, str]]:
+    out = []
+    for m in history[-MAX_HISTORY_MESSAGES:]:
+        content = m.content[:MAX_MESSAGE_CHARS]
+        if m.role == "user":
+            content, _ = redact_payment_data(content)
+        out.append({"role": m.role, "content": content})
+    return out
+
+
+def _sentence_event(text: str, state: CallState, agent: AgentConfig) -> dict[str, Any]:
+    lang = detect_lang(text, default=state.language)
+    return {"type": "sentence", "text": text, "lang": lang, "locale": agent.language(lang).speech_locale}
+
+
+async def run_turn(
+    agent: AgentConfig,
+    state: CallState,
+    history: list[Message],
+    user_text: str,
+    llm: LLMProvider,
+    repo: Repository,
+) -> AsyncIterator[dict[str, Any]]:
+    """Yields events: user_redacted?, tool*, sentence*, error?, then final 'end' with the new state.
+
+    The caller (API layer) signs the state from the final event before sending it to the browser.
+    """
+    t0 = time.perf_counter()
+    first_sentence_ms: float | None = None
+    reply_parts: list[str] = []
+    tools_used: list[str] = []
+    notes: list[str] = []
+
+    if state.ended:
+        yield {"type": "error", "code": "call_ended", "message": "This call has already ended."}
+        yield {"type": "end", "state": state, "reply": ""}
+        return
+
+    user_text = user_text.strip()[:MAX_USER_TEXT_CHARS]
+    if user_text:
+        user_text, redacted = redact_payment_data(user_text)
+        if redacted:
+            state.payment_data_blocked += 1
+            yield {"type": "user_redacted", "text": user_text}
+            notes.append(
+                "The customer just tried to say payment details (redacted). Politely tell them never to share "
+                "card numbers, CVV or OTP on a call, and to enter payment details only inside the app."
+            )
+
+    def canned(key: str) -> dict[str, Any]:
+        text = CANNED[key].get(state.language, CANNED[key]["en"])
+        reply_parts.append(text)
+        return _sentence_event(text, state, agent)
+
+    # Deterministic guardrails first: they must work even if the LLM misbehaves or is down.
+    if user_text and is_opt_out(user_text):
+        state.ended, state.opted_out, state.end_reason = True, True, "opt_out"
+        yield canned("opt_out")
+    elif state.turns >= MAX_TURNS_PER_CALL:
+        state.ended, state.end_reason = True, "max_turns"
+        yield canned("too_long")
+    else:
+        if not history and not user_text:
+            notes.append("The call just connected. Start with step 1 of the script.")
+        tools = tools_for(agent.tools)
+        tool_schemas = [t.schema() for t in tools.values()]
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": build_system_prompt(agent, state, notes)},
+            *_sanitize_history(history),
+        ]
+        if user_text:
+            messages.append({"role": "user", "content": user_text})
+        ctx = ToolContext(repo=repo, state=state)
+        try:
+            for _ in range(MAX_TOOL_ROUNDS):
+                splitter = SentenceSplitter()
+                round_text = ""
+                calls: list[ToolCall] = []
+                async for ev in llm.stream(messages, tool_schemas):
+                    if isinstance(ev, TextDelta):
+                        round_text += ev.text
+                        for sentence in splitter.feed(ev.text):
+                            if first_sentence_ms is None:
+                                first_sentence_ms = (time.perf_counter() - t0) * 1000
+                            yield _sentence_event(sentence, state, agent)
+                    elif isinstance(ev, ToolCall):
+                        calls.append(ev)
+                for sentence in splitter.flush():
+                    if first_sentence_ms is None:
+                        first_sentence_ms = (time.perf_counter() - t0) * 1000
+                    yield _sentence_event(sentence, state, agent)
+                if round_text.strip():
+                    reply_parts.append(round_text.strip())
+                if not calls:
+                    break
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": round_text or None,
+                        "tool_calls": [
+                            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments or "{}"}}
+                            for c in calls
+                        ],
+                    }
+                )
+                for call in calls:
+                    args = call.parsed_args()
+                    tool = tools.get(call.name)
+                    try:
+                        result = tool.handler(ctx, args) if tool else {"error": f"Tool {call.name!r} is not allowed."}
+                    except Exception as exc:  # noqa: BLE001 - a broken tool must not kill the call
+                        log.exception("tool %s failed", call.name)
+                        result = {"error": f"Tool failed: {exc.__class__.__name__}"}
+                    tools_used.append(call.name)
+                    yield {"type": "tool", "name": call.name, "args": args, "result": result}
+                    messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result, ensure_ascii=False)})
+                if state.ended and reply_parts:
+                    break  # goodbye already spoken; no need for another LLM round
+        except Exception as exc:  # noqa: BLE001
+            log.warning("LLM failure on call %s: %s", state.call_id, exc)
+            yield {"type": "error", "code": "llm_error", "message": "The language model is unavailable."}
+            if not reply_parts:
+                yield canned("llm_error")
+
+    reply = " ".join(reply_parts)
+    if reply:
+        detected = detect_lang(reply, default=state.language)
+        if any(lang.code == detected for lang in agent.languages):
+            state.language = detected
+    state.turns += 1
+    log.info(
+        json.dumps(
+            {
+                "event": "turn",
+                "agent": agent.id,
+                "call_id": state.call_id,
+                "turn": state.turns,
+                "first_sentence_ms": round(first_sentence_ms) if first_sentence_ms else None,
+                "total_ms": round((time.perf_counter() - t0) * 1000),
+                "tools": tools_used,
+                "ended": state.ended,
+                "language": state.language,
+            }
+        )
+    )
+    yield {"type": "end", "state": state, "reply": reply}

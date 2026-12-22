@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.vercel/
+test-results/
+node_modules/
+# Lockfile is regenerated on a network with public PyPI access (`uv lock`).
+uv.lock
+.DS_Store

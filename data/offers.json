@@ -1,0 +1,20 @@
+{
+  "SKU-IPAD-MINI-128": {
+    "offer_id": "OFF-XMAS-10",
+    "sku": "SKU-IPAD-MINI-128",
+    "discount_pct": 10,
+    "no_cost_emi": true,
+    "emi_tenures_months": [3, 6, 9],
+    "valid_until": "2026-12-31",
+    "terms": "Limited-time offer on items left in cart. No Cost EMI on select credit cards."
+  },
+  "SKU-AIRFRYER-4L": {
+    "offer_id": "OFF-XMAS-10",
+    "sku": "SKU-AIRFRYER-4L",
+    "discount_pct": 10,
+    "no_cost_emi": true,
+    "emi_tenures_months": [3, 6],
+    "valid_until": "2026-12-31",
+    "terms": "Limited-time offer on items left in cart. No Cost EMI on select credit cards."
+  }
+}

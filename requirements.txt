@@ -1,0 +1,6 @@
+# Runtime deps for Vercel / Docker (public PyPI). Keep in sync with pyproject.toml.
+fastapi==0.168.4
+httpx==0.29.0
+pydantic==2.14.4
+pyyaml==6.0.5
+uvicorn==0.58.0

@@ -1,0 +1,10 @@
+.venv
+.env
+.env.*
+.git
+tests
+styles
+node_modules
+test-results
+**/__pycache__
+.pytest_cache

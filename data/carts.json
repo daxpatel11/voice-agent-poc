@@ -1,0 +1,34 @@
+{
+  "cust_001": {
+    "customer_id": "cust_001",
+    "first_name": "Aarav",
+    "preferred_language": "en",
+    "items": [
+      {
+        "sku": "SKU-IPAD-MINI-128",
+        "name": "iPad mini (128 GB, Wi-Fi)",
+        "short_name": "iPad mini",
+        "unit_price": 49900,
+        "quantity": 1,
+        "currency": "INR",
+        "added_at": "2026-12-20T18:42:00+05:30"
+      }
+    ]
+  },
+  "cust_002": {
+    "customer_id": "cust_002",
+    "first_name": "Priya",
+    "preferred_language": "hi",
+    "items": [
+      {
+        "sku": "SKU-AIRFRYER-4L",
+        "name": "Philips Air Fryer 4.1 L",
+        "short_name": "air fryer",
+        "unit_price": 8999,
+        "quantity": 1,
+        "currency": "INR",
+        "added_at": "2026-12-21T09:15:00+05:30"
+      }
+    ]
+  }
+}
