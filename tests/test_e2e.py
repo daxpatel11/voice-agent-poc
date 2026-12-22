@@ -65,10 +65,9 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module")
-def base_url():
+def _serve(**env_overrides):
     port = _free_port()
-    env = dict(os.environ, LLM_PROVIDER="fake", STATE_SECRET="e2e", DEMO_ACCESS_CODE="")
+    env = dict(os.environ, STATE_SECRET="e2e", DEMO_ACCESS_CODE="", LLM_API_KEY="", **env_overrides)
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "api.index:app", "--port", str(port)],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -86,6 +85,17 @@ def base_url():
     yield url
     proc.terminate()
     proc.wait(5)
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    yield from _serve(LLM_PROVIDER="fake")
+
+
+@pytest.fixture(scope="module")
+def keyless_url():
+    """A deployment with no server-side key: users must bring their own (or pick the scripted demo)."""
+    yield from _serve(LLM_PROVIDER="openai")
 
 
 @pytest.fixture(scope="module")
@@ -225,3 +235,55 @@ def test_keyboard_only_start_and_pause(page):
     wait_listening(page)
     page.keyboard.press("Escape")
     expect(page.locator("#status")).to_have_text("Paused")
+
+
+def _keyless_page(browser, keyless_url):
+    ctx = browser.new_context(base_url=keyless_url, permissions=["microphone"])
+    ctx.add_init_script(FAKE_SPEECH)
+    pg = ctx.new_page()
+    pg.goto("/")
+    return ctx, pg
+
+
+def test_keyless_server_asks_for_settings_then_runs_scripted_demo(browser, keyless_url):
+    ctx, page = _keyless_page(browser, keyless_url)
+    expect(page.get_by_role("button", name="Add API key")).to_be_visible()
+    page.get_by_role("button", name="Start a call with Simran").click()
+    dialog = page.get_by_role("dialog", name="AI settings")
+    expect(dialog).to_be_visible()
+    dialog.get_by_label("Provider").select_option("demo")
+    expect(dialog.get_by_label("API key")).to_be_hidden()
+    dialog.get_by_role("button", name="Save").click()  # saving continues straight into the call
+    expect(agent_bubbles(page).first).to_contain_text("I'm Simran from NovaMart")
+    expect(page.locator("#settings-label")).to_have_text("Scripted demo")
+    ctx.close()
+
+
+def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyless_url):
+    ctx, page = _keyless_page(browser, keyless_url)
+    seen = {}
+
+    def fake_turn(route):
+        seen.update(route.request.headers)
+        route.fulfill(
+            status=200,
+            content_type="text/event-stream",
+            body='data: {"type": "sentence", "text": "Hello from your key.", "lang": "en", "locale": "en-IN"}\n\n'
+            'data: {"type": "state", "state": {"language": "en", "ended": false, "orders": []}, "token": "t"}\n\n'
+            'data: {"type": "done", "reply": "Hello from your key."}\n\n',
+        )
+
+    page.route("**/api/agents/*/turn", fake_turn)
+    page.get_by_role("button", name="Add API key").click()
+    dialog = page.get_by_role("dialog", name="AI settings")
+    dialog.get_by_label("Provider").select_option("openai")
+    dialog.get_by_label("API key").fill("sk-test-browser-key")
+    dialog.get_by_label("Model").fill("gpt-4o-mini")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini")
+    assert page.evaluate("() => localStorage.getItem('llmSettings')") is None  # not remembered by default
+    page.get_by_role("button", name="Start a call with Simran").click()
+    expect(agent_bubbles(page).first).to_contain_text("Hello from your key.")
+    assert seen["x-llm-key"] == "sk-test-browser-key"
+    assert seen["x-llm-provider"] == "openai" and seen["x-llm-model"] == "gpt-4o-mini"
+    ctx.close()

@@ -15,7 +15,13 @@
       <span class="text-2xl font-semibold tracking-tight">nova<span class="text-emerald-600">mart</span></span>
       <span class="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">Voice Agents</span>
     </div>
-    <p class="hidden text-sm text-slate-600 sm:block">Demo · fake data · works best in Chrome or Edge with headphones</p>
+    <div class="flex items-center gap-4">
+      <p class="hidden text-sm text-slate-600 md:block">Demo · fake data · best in Chrome/Edge with headphones</p>
+      <button type="button" id="settings-btn" class="flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"/></svg>
+        <span id="settings-label">AI settings</span>
+      </button>
+    </div>
   </header>
 
   <main id="main" class="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
@@ -89,6 +95,37 @@
       <div class="flex justify-end gap-2">
         <button value="cancel" formnovalidate class="rounded-full px-4 py-2 text-sm">Cancel</button>
         <button value="ok" class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">
+    <form method="dialog" class="w-[26rem] max-w-[90vw] space-y-4 p-6">
+      <h2 id="settings-title" class="text-base font-semibold">AI settings</h2>
+      <p class="text-sm text-slate-600">Use your own API key. It is saved only in this browser and sent with each request to this app's server, which passes it to the provider for that request. The server never stores or logs it.</p>
+      <div>
+        <label for="set-provider" class="block text-sm font-medium text-slate-800">Provider</label>
+        <select id="set-provider" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
+      </div>
+      <div id="set-key-row">
+        <label for="set-key" class="block text-sm font-medium text-slate-800">API key</label>
+        <input id="set-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+        <a id="set-key-link" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline"></a>
+      </div>
+      <div>
+        <label for="set-model" class="block text-sm font-medium text-slate-800">Model <span class="font-normal text-slate-500">(optional)</span></label>
+        <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+      </div>
+      <label class="flex items-center gap-2 text-sm text-slate-700">
+        <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400" />
+        Remember on this device (otherwise cleared when the tab closes)
+      </label>
+      <div class="flex items-center justify-between pt-2">
+        <button value="clear" formnovalidate id="set-clear" class="rounded-full px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Remove key</button>
+        <div class="flex gap-2">
+          <button value="cancel" formnovalidate class="rounded-full px-4 py-2 text-sm hover:bg-slate-100">Cancel</button>
+          <button value="save" class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">Save</button>
+        </div>
       </div>
     </form>
   </dialog>

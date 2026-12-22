@@ -104,3 +104,88 @@ def test_server_keeps_nothing_between_turns(app_factory):
     c.say("Sure")
     c.client = app_factory()
     assert "10 percent off" in c.say("Yes")
+
+
+# ---------- bring your own key (browser-supplied LLM settings) --------------------------------
+
+
+@pytest.fixture
+def captured_provider(monkeypatch):
+    """Replace the real HTTP provider so no request leaves the test; record how it was built."""
+    from voice_agent import app as app_module
+    from voice_agent.llm import LLMError
+
+    built: list[dict] = []
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            built.append(kwargs)
+
+        async def stream(self, messages, tools):
+            raise LLMError("LLM HTTP 401: Incorrect API key provided: sk-abc***xyz", status=401)
+            yield  # pragma: no cover
+
+    monkeypatch.setattr(app_module, "OpenAICompatibleProvider", lambda **kw: Recorder(**kw))
+    return built
+
+
+def test_config_reports_providers_and_server_llm(app_factory):
+    cfg = app_factory(llm_provider="openai", llm_api_key="").get("/api/config").json()
+    assert cfg["server_llm_available"] is False
+    assert {"openai", "groq", "gemini", "demo"} <= {p["id"] for p in cfg["providers"]}
+    assert "base_url" not in cfg["providers"][0]
+
+
+def test_key_required_when_server_has_none(app_factory):
+    client = app_factory(llm_provider="openai", llm_api_key="")
+    r = client.post(f"/api/agents/{AGENT_ID}/turn", json={})
+    assert r.status_code == 400 and "API key" in r.json()["detail"]
+
+
+def test_demo_provider_header_needs_no_key_or_access_code(app_factory):
+    client = app_factory(llm_provider="openai", llm_api_key="", demo_access_code="letmein")
+    c = Conversation(client, headers={"X-LLM-Provider": "demo"})
+    assert "Simran" in c.say()
+
+
+def test_user_key_uses_fixed_preset_url_and_skips_access_code(app_factory, captured_provider):
+    client = app_factory(llm_provider="openai", llm_api_key="", demo_access_code="letmein")
+    headers = {"X-LLM-Provider": "groq", "X-LLM-Key": " gsk_userkey ", "X-LLM-Model": "llama-3.1-8b-instant"}
+    r = client.post(f"/api/agents/{AGENT_ID}/turn", json={}, headers=headers)
+    assert r.status_code == 200
+    assert captured_provider[0]["base_url"] == "https://api.groq.com/openai/v1"
+    assert captured_provider[0]["api_key"] == "gsk_userkey"
+    assert captured_provider[0]["model"] == "llama-3.1-8b-instant"
+    err = next(e for e in parse_sse(r.text) if e["type"] == "error")
+    assert err["code"] == "llm_auth"  # a rejected key is reported clearly, not as a generic failure
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-LLM-Provider": "http://evil.example", "X-LLM-Key": "k"},
+        {"X-LLM-Provider": "openai", "X-LLM-Key": "k", "X-LLM-Model": "gpt 4; rm -rf"},
+    ],
+)
+def test_user_settings_are_validated(app_factory, captured_provider, headers):
+    r = app_factory().post(f"/api/agents/{AGENT_ID}/turn", json={}, headers=headers)
+    assert r.status_code == 400 and not captured_provider
+
+
+def test_user_key_never_logged(app_factory, captured_provider, caplog):
+    secret = "sk-proj-SUPERSECRETvalue1234567890"
+    from voice_agent import llm as llm_module
+
+    class Echo:
+        def __init__(self, **kw):
+            pass
+
+        async def stream(self, messages, tools):
+            raise llm_module.LLMError(f"LLM HTTP 500: upstream echoed {secret}", status=500)
+            yield  # pragma: no cover
+
+    import voice_agent.app as app_module
+
+    app_module.OpenAICompatibleProvider = lambda **kw: Echo(**kw)  # monkeypatch fixture restores it
+    app_factory().post(f"/api/agents/{AGENT_ID}/turn", json={}, headers={"X-LLM-Provider": "openai", "X-LLM-Key": secret})
+    assert secret not in caplog.text and "SUPERSECRET" not in caplog.text

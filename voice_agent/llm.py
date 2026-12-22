@@ -32,7 +32,9 @@ LLMEvent = Union[TextDelta, ToolCall]
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 class LLMProvider(Protocol):
@@ -82,7 +84,7 @@ class OpenAICompatibleProvider:
             async with client.stream("POST", self._url, headers=self._headers, json=payload) as resp:
                 if resp.status_code >= 400:
                     body = (await resp.aread()).decode(errors="replace")[:300]
-                    raise LLMError(f"LLM HTTP {resp.status_code}: {body}")
+                    raise LLMError(f"LLM HTTP {resp.status_code}: {body}", status=resp.status_code)
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue

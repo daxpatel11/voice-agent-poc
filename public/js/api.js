@@ -13,8 +13,8 @@ export async function getJSON(url) {
   return res.json();
 }
 
-export async function streamTurn(agentId, body, { signal, onEvent, accessCode } = {}) {
-  const headers = { "Content-Type": "application/json" };
+export async function streamTurn(agentId, body, { signal, onEvent, accessCode, extraHeaders } = {}) {
+  const headers = { "Content-Type": "application/json", ...(extraHeaders || {}) };
   if (accessCode) headers["X-Demo-Code"] = accessCode;
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/turn`, {
     method: "POST",

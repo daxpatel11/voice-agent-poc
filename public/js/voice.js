@@ -12,13 +12,14 @@ const PREV_TURN_WAIT_MS = 4000;   // wait for the previous stream (to get its st
 const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 
 export class VoiceSession {
-  constructor({ agent, stt, tts, orb, ui, getAccessCode }) {
+  constructor({ agent, stt, tts, orb, ui, getAccessCode, getHeaders }) {
     this.agent = agent;
     this.stt = stt;
     this.tts = tts;
     this.orb = orb;
     this.ui = ui;
     this.getAccessCode = getAccessCode;
+    this.getHeaders = getHeaders;
     this.reset();
 
     stt.onPartial = (t) => this._onPartial(t);
@@ -195,6 +196,7 @@ export class VoiceSession {
     this._inflight = streamTurn(this.agent.id, body, {
       signal: this._abort.signal,
       accessCode: this.getAccessCode?.(),
+      extraHeaders: this.getHeaders?.(),
       onEvent: (ev) => this._onEvent(seq, ev),
     })
       .catch((err) => {

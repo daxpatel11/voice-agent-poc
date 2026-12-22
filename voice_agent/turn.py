@@ -10,8 +10,9 @@ from typing import Any, AsyncIterator, Literal
 from pydantic import BaseModel, Field
 
 from .agents import AgentConfig
-from .llm import LLMProvider, TextDelta, ToolCall
+from .llm import LLMError, LLMProvider, TextDelta, ToolCall
 from .prompt import build_system_prompt
+from .providers import scrub_secrets
 from .repository import Repository
 from .state import CallState
 from .text import SentenceSplitter, detect_lang, is_opt_out, redact_payment_data
@@ -39,6 +40,17 @@ CANNED = {
         "hi": "माफ़ कीजिए, मेरी तरफ़ थोड़ी दिक्कत आ रही है। क्या आप फिर से बोल सकते हैं?",
     },
 }
+
+
+def _llm_error_event(exc: Exception) -> dict[str, Any]:
+    status = exc.status if isinstance(exc, LLMError) else None
+    if status in (401, 403):
+        return {"type": "error", "code": "llm_auth", "message": "The AI provider rejected the API key. Check it in Settings."}
+    if status == 429:
+        return {"type": "error", "code": "llm_rate_limit", "message": "The AI provider says you're out of quota or rate limited."}
+    if status in (400, 404):
+        return {"type": "error", "code": "llm_request", "message": "The AI provider rejected the request. Check the model name in Settings."}
+    return {"type": "error", "code": "llm_error", "message": "The language model is unavailable."}
 
 
 class Message(BaseModel):
@@ -175,8 +187,8 @@ async def run_turn(
                 if state.ended and reply_parts:
                     break  # goodbye already spoken; no need for another LLM round
         except Exception as exc:  # noqa: BLE001
-            log.warning("LLM failure on call %s: %s", state.call_id, exc)
-            yield {"type": "error", "code": "llm_error", "message": "The language model is unavailable."}
+            log.warning("LLM failure on call %s: %s", state.call_id, scrub_secrets(str(exc)))
+            yield _llm_error_event(exc)
             if not reply_parts:
                 yield canned("llm_error")
 

@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from .agents import AgentConfig, load_agents
 from .config import ROOT_DIR, Settings, get_settings
 from .llm import LLMProvider, OpenAICompatibleProvider
+from .providers import PRESETS, valid_model
 from .repository import JsonRepository, Repository
 from .state import InvalidStateToken, sign_state, verify_state
 from .turn import TurnRequest, new_state, run_turn
@@ -24,7 +25,37 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
-def get_llm(settings: Settings = Depends(get_settings)) -> LLMProvider:
+def _server_llm_available(settings: Settings) -> bool:
+    return settings.llm_provider == "fake" or bool(settings.llm_api_key)
+
+
+def _uses_own_llm(provider: str | None, key: str | None) -> bool:
+    return provider == "demo" or bool(key)
+
+
+def get_llm(
+    settings: Settings = Depends(get_settings),
+    x_llm_provider: str | None = Header(default=None),
+    x_llm_key: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> LLMProvider:
+    """Per-request LLM: the user's own key/provider from the browser if sent, else the server's configuration."""
+    if x_llm_provider == "demo":
+        from .demo_llm import ScriptedDemoLLM
+
+        return ScriptedDemoLLM()
+    if x_llm_key:
+        preset = PRESETS.get(x_llm_provider or "openai")
+        if not preset or not preset.needs_key:
+            raise HTTPException(400, f"Unknown LLM provider {x_llm_provider!r}")
+        model = (x_llm_model or preset.default_model).strip()
+        if not valid_model(model):
+            raise HTTPException(400, "Invalid model name")
+        return OpenAICompatibleProvider(
+            base_url=preset.base_url, api_key=x_llm_key.strip(), model=model, timeout=settings.llm_timeout_seconds
+        )
+    if not _server_llm_available(settings):
+        raise HTTPException(400, "An API key is required. Open Settings to add your own.")
     return _build_llm(settings)
 
 
@@ -70,7 +101,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/config")
     def config(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
-        return {"access_code_required": bool(settings.demo_access_code), "llm_provider": settings.llm_provider}
+        return {
+            "access_code_required": bool(settings.demo_access_code),
+            "server_llm_available": _server_llm_available(settings),
+            "providers": [
+                {"id": p.id, "label": p.label, "default_model": p.default_model, "key_url": p.key_url, "needs_key": p.needs_key}
+                for p in PRESETS.values()
+            ],
+        }
 
     @app.get("/api/agents")
     def list_agents(agents: dict[str, AgentConfig] = Depends(get_agents)) -> list[dict[str, Any]]:
@@ -91,8 +129,12 @@ def create_app() -> FastAPI:
         llm: LLMProvider = Depends(get_llm),
         repo: Repository = Depends(get_repo),
         x_demo_code: str | None = Header(default=None),
+        x_llm_provider: str | None = Header(default=None),
+        x_llm_key: str | None = Header(default=None),
     ) -> StreamingResponse:
-        if settings.demo_access_code and not hmac.compare_digest(x_demo_code or "", settings.demo_access_code):
+        # The access code protects the server's own key; users bringing their own key (or the offline demo) skip it.
+        own = _uses_own_llm(x_llm_provider, x_llm_key)
+        if settings.demo_access_code and not own and not hmac.compare_digest(x_demo_code or "", settings.demo_access_code):
             raise HTTPException(401, "Invalid or missing demo access code")
         agent = agents.get(agent_id)
         if not agent:

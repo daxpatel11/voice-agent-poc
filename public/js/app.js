@@ -1,4 +1,5 @@
 import { getJSON } from "./api.js";
+import { clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, saveLlmSettings } from "./settings.js";
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
 import { VoiceSession } from "./voice.js";
@@ -11,6 +12,9 @@ const els = {
   empty: $("transcript-empty"), partial: $("partial"), scroll: $("transcript-scroll"),
   form: $("text-form"), input: $("text-input"), send: $("send-btn"), showTools: $("show-tools"),
   dialog: $("code-dialog"), codeInput: $("code-input"),
+  settingsBtn: $("settings-btn"), settingsLabel: $("settings-label"), settingsDialog: $("settings-dialog"),
+  setProvider: $("set-provider"), setKey: $("set-key"), setModel: $("set-model"), setRemember: $("set-remember"),
+  setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
 };
 
 const ICONS = {
@@ -18,7 +22,7 @@ const ICONS = {
   agent: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
 };
 
-let config = { access_code_required: false };
+let config = { access_code_required: false, server_llm_available: true, providers: [] };
 let agents = [];
 let agent = null;
 let session = null;
@@ -222,7 +226,7 @@ const ui = {
 };
 
 async function ensureAccessCode() {
-  if (!config.access_code_required || sessionStorage.getItem("demoCode")) return true;
+  if (!config.access_code_required || sessionStorage.getItem("demoCode") || Object.keys(llmHeaders()).length) return true;
   els.codeInput.value = "";
   els.dialog.showModal();
   const result = await new Promise((r) => els.dialog.addEventListener("close", () => r(els.dialog.returnValue), { once: true }));
@@ -231,11 +235,71 @@ async function ensureAccessCode() {
   return true;
 }
 
+// ---------- LLM settings (bring your own key) -------------------------------------
+
+function hasUsableLlm() {
+  return config.server_llm_available || Object.keys(llmHeaders()).length > 0;
+}
+
+function renderSettingsLabel() {
+  const s = loadLlmSettings();
+  const p = config.providers.find((x) => x.id === s?.provider);
+  if (p && Object.keys(llmHeaders(s)).length) {
+    els.settingsLabel.textContent = p.needs_key ? `${p.label.replace(/ \(.*\)/, "")} · ${s.model || p.default_model}` : "Scripted demo";
+  } else {
+    els.settingsLabel.textContent = config.server_llm_available ? "AI settings" : "Add API key";
+  }
+}
+
+function syncProviderFields() {
+  const p = config.providers.find((x) => x.id === els.setProvider.value);
+  const needsKey = p?.needs_key !== false;
+  els.setKeyRow.hidden = !needsKey;
+  els.setKey.required = needsKey;
+  els.setModel.placeholder = p?.default_model || "";
+  if (p?.key_url) {
+    els.setKeyLink.href = p.key_url;
+    els.setKeyLink.textContent = `Get a ${p.label.replace(/ \(.*\)/, "")} key`;
+    els.setKeyLink.hidden = false;
+  } else {
+    els.setKeyLink.hidden = true;
+  }
+}
+
+async function openSettings() {
+  const s = loadLlmSettings();
+  els.setProvider.innerHTML = config.providers.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join("");
+  els.setProvider.value = s?.provider || "openai";
+  els.setKey.value = s?.apiKey || "";
+  els.setModel.value = s?.model || "";
+  els.setRemember.checked = isRemembered();
+  syncProviderFields();
+  els.settingsDialog.showModal();
+  const result = await new Promise((r) => els.settingsDialog.addEventListener("close", () => r(els.settingsDialog.returnValue), { once: true }));
+  if (result === "save") {
+    const provider = els.setProvider.value;
+    const isDemo = provider === "demo";
+    saveLlmSettings(
+      { provider, apiKey: isDemo ? "" : els.setKey.value.trim(), model: isDemo ? "" : els.setModel.value.trim() },
+      els.setRemember.checked,
+    );
+    setBanner("");
+  } else if (result === "clear") {
+    clearLlmSettings();
+  }
+  renderSettingsLabel();
+  return result === "save";
+}
+
 async function startCall() {
   setBanner("");
+  if (!hasUsableLlm() && !(await openSettings())) {
+    setBanner("Add an API key (or choose the scripted demo) in AI settings to start a call.");
+    return;
+  }
   if (!(await ensureAccessCode())) return;
   const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale);
-  session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode") });
+  session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => llmHeaders() });
   agentBubbles = new Map();
   els.log.innerHTML = "";
   els.heading.textContent = "Live transcript";
@@ -294,6 +358,8 @@ async function boot() {
   orb = new Orb($("orb"));
   els.callBtn.addEventListener("click", onCallButton);
   els.endBtn.addEventListener("click", () => session?.end("user"));
+  els.settingsBtn.addEventListener("click", () => openSettings());
+  els.setProvider.addEventListener("change", syncProviderFields);
   els.form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = els.input.value.trim();
@@ -302,7 +368,7 @@ async function boot() {
     session.sendText(text);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && session?.active && !session.paused && !els.dialog.open) onCallButton();
+    if (e.key === "Escape" && session?.active && !session.paused && !els.dialog.open && !els.settingsDialog.open) onCallButton();
   });
   try {
     [config, agents] = await Promise.all([getJSON("/api/config"), getJSON("/api/agents")]);
@@ -316,6 +382,7 @@ async function boot() {
     return;
   }
   els.callBtn.disabled = false;
+  renderSettingsLabel();
   selectAgent(agents[0].id);
 }
 

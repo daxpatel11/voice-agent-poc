@@ -73,12 +73,24 @@ LLM_PROVIDER=fake uv run uvicorn api.index:app --port 8000
 |---|---|---|
 | `LLM_PROVIDER` | `openai` | `openai` (any OpenAI-compatible API) or `fake` |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | e.g. Groq `https://api.groq.com/openai/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai` |
-| `LLM_API_KEY` | – | **Secret.** `.env` locally, platform env vars in deployments |
+| `LLM_API_KEY` | – | Optional server key (**secret**). If empty, users enter their own key in the browser |
 | `LLM_MODEL` | `gpt-4o-mini` | Must support tool calling |
 | `LLM_AUTH_HEADER` / `LLM_AUTH_SCHEME` | `Authorization` / `Bearer` | For gateways using `X-Api-Key`, set the scheme to empty |
 | `LLM_TIMEOUT_SECONDS` | `30` | |
 | `STATE_SECRET` | random per process | **Required in production.** It must be the same on every instance |
 | `DEMO_ACCESS_CODE` | empty | If set, the UI asks for it and the API rejects turns without it. This protects your key on a public URL |
+
+## Bring your own API key (in the browser)
+
+Click **AI settings** (top right) and choose a provider: OpenAI, Groq (free tier), Gemini (free tier), or **Scripted demo** (no key). Then paste your key and, optionally, a model name. If the server has no key of its own, the dialog opens automatically when you press Start.
+
+- The key is kept in browser storage only. It uses `sessionStorage` by default; tick "Remember" for `localStorage`.
+- Each turn sends the key as the `X-LLM-Key` header. The server uses it for that one request and never stores it; log lines mask anything key-shaped.
+- The browser picks a provider **id**, never a URL. Base URLs are fixed server-side in `voice_agent/providers.py`, so the server can't be used as an open proxy.
+- Users with their own key, or on the scripted demo, don't need `DEMO_ACCESS_CODE`, which only protects the server's key.
+- A server key (`LLM_API_KEY`) is optional. Without one, every user must bring a key or use the scripted demo.
+
+The key does pass through this app's server on its way to the provider, so only use deployments you trust. Sending it straight from the browser to the provider would skip the server, but it would move the agent logic and tools into the browser.
 
 ## Add an agent
 
