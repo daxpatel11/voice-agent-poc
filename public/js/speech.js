@@ -6,7 +6,7 @@
 const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export class WebSpeechSTT {
-  constructor({ locale = "en-IN" } = {}) {
+  constructor({ locale = "en-US" } = {}) {
     this.locale = locale;
     this.supported = Boolean(SpeechRecognitionImpl);
     this.onPartial = () => {};
@@ -96,7 +96,7 @@ export class BrowserTTS {
     // Prefer natural/neural female voices (closest to the persona), then any.
     const score = (v) =>
       (/natural|neural|online|premium|enhanced/i.test(v.name) ? 4 : 0) +
-      (/female|swara|neerja|heera|veena|lekha|kalpana|google/i.test(v.name) ? 2 : 0) +
+      (/female|samantha|ava|allison|aria|jenny|zira|google us/i.test(v.name) ? 2 : 0) +
       (v.localService ? 0 : 1);
     return pool.sort((a, b) => score(b) - score(a))[0] || null;
   }
@@ -141,6 +141,101 @@ export class BrowserTTS {
   }
 }
 
-export function createSpeechProviders(locale) {
-  return { stt: new WebSpeechSTT({ locale }), tts: new BrowserTTS() };
+// Natural voice: OpenAI text-to-speech via the app's /api/tts proxy (one request per sentence).
+// Sentences are prefetched as they stream in, so audio for sentence 2 is ready when sentence 1 ends.
+// Any failure (bad key, quota, network) falls back to the browser voice for the rest of the call.
+export class OpenAITTS {
+  constructor({ voice, getHeaders = () => ({}), fallback = new BrowserTTS(), onFallback = () => {} }) {
+    this.voice = voice;
+    this.getHeaders = getHeaders;
+    this.fallback = fallback;
+    this.onFallback = onFallback;
+    this.supported = true;
+    this.failed = false;
+    this._gen = 0;
+    this._ctrl = new AbortController();
+    this._cache = new Map();
+    this._audio = null;
+    this._stopAudio = null;
+  }
+
+  prefetch(text) {
+    if (this.failed || this._cache.has(text)) return;
+    const p = this._fetch(text);
+    p.catch(() => {}); // handled when spoken
+    this._cache.set(text, p);
+  }
+
+  async _fetch(text) {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...this.getHeaders() },
+      body: JSON.stringify({ text, voice: this.voice }),
+      signal: this._ctrl.signal,
+    });
+    if (!res.ok) {
+      let detail = `${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch { /* not json */ }
+      throw new Error(detail);
+    }
+    return res.blob();
+  }
+
+  async speak(text, locale, opts = {}) {
+    if (this.failed) return this.fallback.speak(text, locale, opts);
+    const gen = this._gen;
+    let blob;
+    try {
+      blob = await (this._cache.get(text) || this._fetch(text));
+    } catch (err) {
+      if (gen !== this._gen || err.name === "AbortError") return "cancelled";
+      this.failed = true;
+      this.onFallback(err.message);
+      return this.fallback.speak(text, locale, opts);
+    } finally {
+      this._cache.delete(text);
+    }
+    if (gen !== this._gen) return "cancelled";
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      this._audio = audio;
+      let pulse = null;
+      const finish = (how) => {
+        clearInterval(pulse);
+        URL.revokeObjectURL(url);
+        if (this._audio === audio) this._audio = this._stopAudio = null;
+        resolve(how);
+      };
+      this._stopAudio = () => { audio.pause(); finish("cancelled"); };
+      audio.onplaying = () => {
+        opts.onStart?.();
+        pulse = setInterval(() => opts.onBoundary?.(), 160); // drive the orb while audio plays
+      };
+      audio.onended = () => finish("done");
+      audio.onerror = () => finish("done");
+      audio.play().catch(() => {
+        // Autoplay blocked or decode error: speak this sentence with the browser voice instead.
+        clearInterval(pulse);
+        URL.revokeObjectURL(url);
+        this._audio = this._stopAudio = null;
+        this.fallback.speak(text, locale, opts).then(resolve);
+      });
+    });
+  }
+
+  cancel() {
+    this._gen++;
+    this._ctrl.abort();
+    this._ctrl = new AbortController();
+    this._cache.clear();
+    this._stopAudio?.();
+    this.fallback.cancel();
+  }
+}
+
+/** voice: "browser" or an OpenAI voice id (only pass one when an OpenAI key is available). */
+export function createSpeechProviders(locale, { voice = "browser", getHeaders, onFallback } = {}) {
+  const tts = voice && voice !== "browser" ? new OpenAITTS({ voice, getHeaders, onFallback }) : new BrowserTTS();
+  return { stt: new WebSpeechSTT({ locale }), tts };
 }

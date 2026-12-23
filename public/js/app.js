@@ -1,5 +1,7 @@
 import { getJSON } from "./api.js";
-import { clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, saveLlmSettings } from "./settings.js";
+import {
+  clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,
+} from "./settings.js";
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
 import { VoiceSession } from "./voice.js";
@@ -15,11 +17,12 @@ const els = {
   dialog: $("code-dialog"), codeInput: $("code-input"),
   settingsBtn: $("settings-btn"), settingsLabel: $("settings-label"), settingsDialog: $("settings-dialog"),
   setProvider: $("set-provider"), setKey: $("set-key"), setModel: $("set-model"), setRemember: $("set-remember"),
-  setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
+  setVoice: $("set-voice"), setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
 };
 
 const ICONS = {
   cart: '<path d="M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
+  bag: '<path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   agent: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
 };
 
@@ -191,9 +194,13 @@ const ui = {
   onTool(ev) {
     if (!els.showTools.checked) return;
     const summary = {
-      get_cart: () => `looked up cart: ${ev.result.items?.map((i) => i.short_name).join(", ") || "empty"}`,
-      get_offer: () => (ev.result.found ? `found offer: ${ev.result.discount_pct}% off${ev.result.no_cost_emi ? " + No Cost EMI" : ""}` : "no offer"),
-      place_order: () => (ev.result.ok ? `order ${ev.result.order_id} recorded (demo), delivery ${ev.result.delivery_estimate}` : `order failed: ${ev.result.message}`),
+      get_cart: () => `looked up cart: ${ev.result.items?.map((i) => i.short_name).join(", ") || "empty"}${ev.result.total ? ` · $${ev.result.total.toFixed(2)}` : ""}`,
+      get_offer: () => (ev.result.found ? `found offer: $${ev.result.instant_savings} off${ev.result.free_shipping ? " + free shipping" : ""}` : "no offer"),
+      search_products: () => `"${ev.args.query}" → ${ev.result.results?.map((r) => r.name).join(", ") || "no matches"}`,
+      add_item_to_cart: () => (ev.result.ok ? `added ${ev.result.added.quantity} × ${ev.result.added.name} · cart $${ev.result.cart.total.toFixed(2)}` : ev.result.message),
+      modify_cart: () => (ev.result.ok ? (ev.result.removed ? `removed ${ev.result.removed.name}` : `updated to ${ev.result.updated.quantity} × ${ev.result.updated.name}`) + ` · cart $${ev.result.cart.total.toFixed(2)}` : ev.result.message),
+      get_recommendations: () => `suggest: ${ev.result.results?.map((r) => r.name).join(", ") || "none"}`,
+      place_order: () => (ev.result.ok ? `order ${ev.result.order_id} placed (demo) · $${ev.result.total.toFixed(2)} · ${ev.result.fulfillment}, ${ev.result.delivery_estimate}` : `order failed: ${ev.result.message}`),
       end_call: () => `ending call (${ev.args.reason || "completed"})`,
       handoff_to_human: () => "handing off to a human agent",
     }[ev.name];
@@ -246,6 +253,11 @@ function hasUsableLlm() {
   return config.server_llm_available || Object.keys(llmHeaders()).length > 0;
 }
 
+function effectiveVoice() {
+  const v = loadVoice();
+  return v !== "browser" && openAiVoiceAvailable(config.server_tts_available) ? v : "browser";
+}
+
 function renderSettingsLabel() {
   const s = loadLlmSettings();
   const p = config.providers.find((x) => x.id === s?.provider);
@@ -254,6 +266,8 @@ function renderSettingsLabel() {
   } else {
     els.settingsLabel.textContent = config.server_llm_available ? "AI settings" : "Add API key";
   }
+  const v = effectiveVoice();
+  els.settingsLabel.textContent += v === "browser" ? " · browser voice" : ` · ${v[0].toUpperCase() + v.slice(1)} voice`;
 }
 
 function syncProviderFields() {
@@ -278,6 +292,11 @@ async function openSettings() {
   els.setKey.value = s?.apiKey || "";
   els.setModel.value = s?.model || "";
   els.setRemember.checked = isRemembered();
+  const cap = (v) => v[0].toUpperCase() + v.slice(1);
+  els.setVoice.innerHTML =
+    '<option value="browser">Browser voice (free)</option>' +
+    (config.tts_voices || []).map((v) => `<option value="${v}">OpenAI · ${cap(v)}${v === "nova" ? " (natural, recommended)" : ""}</option>`).join("");
+  els.setVoice.value = loadVoice();
   syncProviderFields();
   els.settingsDialog.showModal();
   const result = await new Promise((r) => els.settingsDialog.addEventListener("close", () => r(els.settingsDialog.returnValue), { once: true }));
@@ -288,6 +307,7 @@ async function openSettings() {
       { provider, apiKey: isDemo ? "" : els.setKey.value.trim(), model: isDemo ? "" : els.setModel.value.trim() },
       els.setRemember.checked,
     );
+    saveVoice(els.setVoice.value);
     setBanner("");
   } else if (result === "clear") {
     clearLlmSettings();
@@ -303,7 +323,11 @@ async function startCall() {
     return;
   }
   if (!(await ensureAccessCode())) return;
-  const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale);
+  const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale, {
+    voice: effectiveVoice(),
+    getHeaders: () => ({ ...llmHeaders(), ...(sessionStorage.getItem("demoCode") ? { "X-Demo-Code": sessionStorage.getItem("demoCode") } : {}) }),
+    onFallback: (why) => setBanner(`Natural voice unavailable (${why}). Using the browser voice.`),
+  });
   session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => llmHeaders() });
   agentBubbles = new Map();
   pipeline.clear();

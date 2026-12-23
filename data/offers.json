@@ -1,20 +1,22 @@
 {
-  "SKU-IPAD-MINI-128": {
-    "offer_id": "OFF-XMAS-10",
-    "sku": "SKU-IPAD-MINI-128",
-    "discount_pct": 10,
-    "no_cost_emi": true,
-    "emi_tenures_months": [3, 6, 9],
+  "SC-TV-SAMSUNG-65": {
+    "offer_id": "OFF-HOLIDAY-50",
+    "sku": "SC-TV-SAMSUNG-65",
+    "instant_savings": 50.0,
+    "free_shipping": true,
+    "monthly_payments": true,
+    "monthly_payment_months": [6, 12],
     "valid_until": "2026-12-31",
-    "terms": "Limited-time offer on items left in cart. No Cost EMI on select credit cards."
+    "terms": "Limited-time instant savings on items left in cart. Free shipping for members. Monthly payments subject to approval."
   },
-  "SKU-AIRFRYER-4L": {
-    "offer_id": "OFF-XMAS-10",
-    "sku": "SKU-AIRFRYER-4L",
-    "discount_pct": 10,
-    "no_cost_emi": true,
-    "emi_tenures_months": [3, 6],
+  "SC-NINJA-AIRFRYER": {
+    "offer_id": "OFF-HOLIDAY-15",
+    "sku": "SC-NINJA-AIRFRYER",
+    "instant_savings": 15.0,
+    "free_shipping": true,
+    "monthly_payments": false,
+    "monthly_payment_months": [],
     "valid_until": "2026-12-31",
-    "terms": "Limited-time offer on items left in cart. No Cost EMI on select credit cards."
+    "terms": "Limited-time instant savings on items left in cart."
   }
 }

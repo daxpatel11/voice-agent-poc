@@ -1,0 +1,74 @@
+{
+  "SC-CAFE-PIZZA-CHEESE": {
+    "name": "Sam's Café Cheese Pizza", "short_name": "cheese pizza", "category": "cafe",
+    "keywords": ["pizza", "cheese pizza", "cafe", "food"],
+    "variants": [{ "id": "whole", "label": "whole 16-inch pizza", "price": 8.98 }, { "id": "slice", "label": "slice", "price": 1.98 }],
+    "frequently_bought_with": ["SC-CAFE-DRINK", "SC-CAFE-CHURRO"]
+  },
+  "SC-CAFE-PIZZA-PEPPERONI": {
+    "name": "Sam's Café Pepperoni Pizza", "short_name": "pepperoni pizza", "category": "cafe",
+    "keywords": ["pizza", "pepperoni", "cafe", "food"],
+    "variants": [{ "id": "whole", "label": "whole 16-inch pizza", "price": 9.98 }, { "id": "slice", "label": "slice", "price": 1.98 }],
+    "frequently_bought_with": ["SC-CAFE-DRINK", "SC-CAFE-CHURRO"]
+  },
+  "SC-CAFE-PIZZA-COMBO": {
+    "name": "Sam's Café Combo Pizza", "short_name": "combo pizza", "category": "cafe",
+    "keywords": ["pizza", "combo", "supreme", "cafe", "food"],
+    "variants": [{ "id": "whole", "label": "whole 16-inch pizza", "price": 10.98 }, { "id": "slice", "label": "slice", "price": 1.98 }],
+    "frequently_bought_with": ["SC-CAFE-DRINK", "SC-CAFE-CHURRO"]
+  },
+  "SC-CAFE-HOTDOG": {
+    "name": "Sam's Café Hot Dog and Soda Combo", "short_name": "hot dog combo", "category": "cafe",
+    "keywords": ["hot dog", "hotdog", "cafe", "food"],
+    "variants": [{ "id": "regular", "label": "regular", "price": 1.50 }],
+    "frequently_bought_with": ["SC-CAFE-CHURRO"]
+  },
+  "SC-CAFE-DRINK": {
+    "name": "Sam's Café Fountain Drink", "short_name": "fountain drink", "category": "cafe",
+    "keywords": ["drink", "soda", "fountain", "beverage", "coke", "pepsi"],
+    "variants": [{ "id": "regular", "label": "regular", "price": 0.68 }, { "id": "large", "label": "large", "price": 1.00 }],
+    "frequently_bought_with": []
+  },
+  "SC-CAFE-CHURRO": {
+    "name": "Sam's Café Churro", "short_name": "churro", "category": "cafe",
+    "keywords": ["churro", "dessert", "sweet", "snack"],
+    "variants": [{ "id": "regular", "label": "regular", "price": 1.00 }],
+    "frequently_bought_with": []
+  },
+  "MM-ROTISSERIE-CHICKEN": {
+    "name": "Member's Mark Seasoned Rotisserie Chicken", "short_name": "rotisserie chicken", "category": "deli",
+    "keywords": ["chicken", "rotisserie", "dinner", "deli"],
+    "variants": [{ "id": "whole", "label": "whole chicken", "price": 4.98 }],
+    "frequently_bought_with": ["MM-DINNER-ROLLS", "MM-CAESAR-SALAD"]
+  },
+  "MM-DINNER-ROLLS": {
+    "name": "Member's Mark Dinner Rolls", "short_name": "dinner rolls", "category": "bakery",
+    "keywords": ["rolls", "bread", "bakery", "dinner"],
+    "variants": [{ "id": "36ct", "label": "36-count", "price": 5.98 }],
+    "frequently_bought_with": []
+  },
+  "MM-CAESAR-SALAD": {
+    "name": "Member's Mark Chicken Caesar Salad", "short_name": "Caesar salad", "category": "deli",
+    "keywords": ["salad", "caesar", "deli"],
+    "variants": [{ "id": "regular", "label": "regular", "price": 9.98 }],
+    "frequently_bought_with": []
+  },
+  "MM-WATER": {
+    "name": "Member's Mark Purified Bottled Water", "short_name": "bottled water", "category": "grocery",
+    "keywords": ["water", "bottled water", "drink", "beverage"],
+    "variants": [{ "id": "24pk", "label": "24-pack", "price": 3.98 }, { "id": "40pk", "label": "40-pack", "price": 4.98 }],
+    "frequently_bought_with": []
+  },
+  "MM-COFFEE": {
+    "name": "Member's Mark 100% Colombian Ground Coffee", "short_name": "Colombian coffee", "category": "grocery",
+    "keywords": ["coffee", "colombian", "grocery"],
+    "variants": [{ "id": "2lb", "label": "2-pound bag", "price": 13.98 }, { "id": "3lb", "label": "3-pound bag", "price": 18.98 }],
+    "frequently_bought_with": []
+  },
+  "MM-PAPER-TOWELS": {
+    "name": "Member's Mark Ultra Premium Paper Towels", "short_name": "paper towels", "category": "household",
+    "keywords": ["paper towels", "towels", "paper", "household"],
+    "variants": [{ "id": "12rl", "label": "12-roll pack", "price": 21.98 }, { "id": "15rl", "label": "15-roll pack", "price": 26.98 }],
+    "frequently_bought_with": []
+  }
+}

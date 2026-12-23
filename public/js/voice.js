@@ -241,6 +241,7 @@ export class VoiceSession {
           return;
         }
         this._queue.push({ seq, ...ev });
+        this.tts.prefetch?.(ev.text, ev.locale);
         this._pump();
         break;
       case "user_redacted": {

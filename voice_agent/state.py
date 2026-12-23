@@ -19,7 +19,8 @@ class CallState(BaseModel):
     customer_id: str
     language: str = "en"
     turns: int = 0
-    facts: dict[str, Any] = Field(default_factory=dict)  # cached tool results (cart, offer)
+    facts: dict[str, Any] = Field(default_factory=dict)  # cached tool results (offer)
+    cart: list[dict[str, Any]] | None = None  # working cart, seeded from the repo on first use
     orders: list[dict[str, Any]] = Field(default_factory=list)  # fake write confirmations
     ended: bool = False
     end_reason: str | None = None

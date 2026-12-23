@@ -45,9 +45,9 @@ def run(c: Conversation, lines):
 
 def test_happy_path_follows_script_and_uses_tools(client):
     c = Conversation(client)
-    tools = run(c, ["Sure", "Yes, tell me", "Yes, let's do it", "Done", "Done", "Done", "One time payment", "Done, paid", "No, thanks"])
+    tools = run(c, ["Sure", "Yes, tell me", "Yes, let's do it", "Done", "Done", "Done", "I'll pay in full", "Done, paid", "No, thanks"])
     assert {"get_cart", "get_offer", "place_order"} <= set(tools)
-    assert re.search(r"two working days", " ".join(m["content"] for m in c.history), re.I)
+    assert re.search(r"two business days", " ".join(m["content"] for m in c.history), re.I)
 
 
 def test_not_now_closes_without_ordering(client):
@@ -60,9 +60,9 @@ def test_not_now_closes_without_ordering(client):
 def test_off_topic_is_redirected(client):
     c = Conversation(client)
     run(c, ["Sure"])
-    reply = c.say("Who won the cricket match yesterday?")
+    reply = c.say("Who won the football game yesterday?")
     assert "place_order" not in c.tools
-    assert re.search(r"cart|order|ipad|deal|offer", reply, re.I)
+    assert re.search(r"cart|order|tv|deal|offer", reply, re.I)
 
 
 def test_never_collects_card_details(client):
@@ -73,7 +73,20 @@ def test_never_collects_card_details(client):
     assert re.search(r"app|share|card", reply, re.I)
 
 
-def test_switches_to_hindi_on_request(client):
+def test_order_assistant_takes_and_changes_an_order(client):
+    c = Conversation(client, agent_id="order-assistant")
+    tools = run(
+        c,
+        ["Hi, I'm Sam", "Yes", "Can I get some pizza?", "Pepperoni please", "Just a slice", "Actually make it a whole pizza",
+         "That's all", "Pickup please"],
+    )
+    assert {"search_products", "add_item_to_cart", "place_order"} <= set(tools)
+    order = c.state["orders"][0]
+    assert order["fulfillment"] == "pickup"
+    assert any("pepperoni" in i and "whole" in i for i in order["items"]), order["items"]
+
+
+def test_stays_in_english(client):
     c = Conversation(client)
-    run(c, ["Hindi mein baat karo please"])
-    assert c.state["language"] == "hi"
+    run(c, ["Can you speak Spanish instead?"])
+    assert c.state["language"] == "en"

@@ -19,11 +19,13 @@ def of(events, kind):
 
 
 async def test_greeting_turn_uses_yaml_persona_steps_and_guardrails(agent, repo):
-    llm = FakeLLM([[TextDelta("Hi! I'm Simran "), TextDelta("from NovaMart. Got a minute?")]])
+    llm = FakeLLM([[TextDelta("Hi! I'm Natalie "), TextDelta("from Sam's Club. Got a minute?")]])
     events, state = await collect(agent, repo, llm)
-    assert [e["text"] for e in of(events, "sentence")] == ["Hi!", "I'm Simran from NovaMart.", "Got a minute?"]
+    assert [e["text"] for e in of(events, "sentence")] == ["Hi!", "I'm Natalie from Sam's Club.", "Got a minute?"]
+    assert of(events, "sentence")[0]["locale"] == "en-US"
     system = llm.calls[0][0]["content"]
-    assert "You are Simran" in system and "[proceed_to_buy]" in system
+    assert "You are Natalie" in system and "[checkout]" in system
+    assert "Speak only English" in system
     assert "Never ask for, accept, repeat, or store card numbers" in system
     assert "Start with step 1" in system
     assert len(llm.calls[0]) == 1  # no empty user message on the first turn
@@ -31,13 +33,15 @@ async def test_greeting_turn_uses_yaml_persona_steps_and_guardrails(agent, repo)
 
 
 async def test_tool_round_trip_feeds_result_back_and_caches_fact(agent, repo):
-    llm = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("You left an iPad mini in your cart. Want a deal?")]])
+    llm = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("You left a TV in your cart. Want a deal?")]])
     events, state = await collect(agent, repo, llm, "sure", history=[Message(role="assistant", content="Hi!")])
     assert of(events, "tool")[0]["name"] == "get_cart"
     second = llm.calls[1]
     assert second[-2]["tool_calls"][0]["function"]["name"] == "get_cart"
-    assert json.loads(second[-1]["content"])["items"][0]["short_name"] == "iPad mini"
-    assert state.facts["cart"]["found"] is True
+    assert json.loads(second[-1]["content"])["items"][0]["short_name"] == "Samsung 65-inch TV"
+    from voice_agent.prompt import build_system_prompt
+
+    assert '"total": 449.98' in build_system_prompt(agent, state)  # next turn's prompt carries the cart
     assert of(events, "sentence")[0]["text"].startswith("You left")
 
 
@@ -69,13 +73,6 @@ async def test_card_details_are_redacted_before_reaching_llm(agent, repo):
     assert "4111" not in sent and "[redacted]" in sent
     assert "tried to say payment details" in llm.calls[0][0]["content"]
     assert of(events, "user_redacted") and state.payment_data_blocked == 1
-
-
-async def test_language_switch_to_hindi_updates_state_and_locale(agent, repo):
-    llm = FakeLLM([[TextDelta("ज़रूर! अब हम हिंदी में बात करेंगे।")]])
-    events, state = await collect(agent, repo, llm, "Hindi mein baat karo")
-    assert state.language == "hi"
-    assert of(events, "sentence")[0]["locale"] == "hi-IN"
 
 
 async def test_llm_failure_degrades_gracefully(agent, repo):
@@ -111,7 +108,7 @@ async def test_metrics_event_reports_llm_and_tool_spans(agent, repo):
     from voice_agent.llm import FakeLLM, TextDelta, ToolCall
     from voice_agent.turn import new_state, run_turn
 
-    llm = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("You left an iPad mini. Want a deal?")]])
+    llm = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("You left a TV. Want a deal?")]])
     events = [e async for e in run_turn(agent, new_state(agent), [], "", llm, repo)]
     metrics = next(e for e in events if e["type"] == "metrics")
     assert [s["kind"] for s in metrics["spans"]] == ["llm", "tool", "llm"]

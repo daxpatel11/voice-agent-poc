@@ -1,5 +1,6 @@
 {
-  "SKU-IPAD-MINI-128": { "estimate_working_days": 2, "estimate_text": "within two working days" },
-  "SKU-AIRFRYER-4L": { "estimate_working_days": 3, "estimate_text": "within three working days" },
-  "default": { "estimate_working_days": 5, "estimate_text": "within five working days" }
+  "SC-TV-SAMSUNG-65": { "estimate_business_days": 2, "estimate_text": "within two business days" },
+  "SC-NINJA-AIRFRYER": { "estimate_business_days": 3, "estimate_text": "within three business days" },
+  "pickup": { "estimate_text": "ready for pickup at your club in about an hour" },
+  "default": { "estimate_business_days": 3, "estimate_text": "within three business days" }
 }

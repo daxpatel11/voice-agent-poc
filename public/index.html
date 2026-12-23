@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Voice Agents · NovaMart (demo)</title>
-  <meta name="description" content="Browser-based voice agent demo: Cart Recovery Nudge with Simran." />
+  <title>Voice Agents · Sam's Club (demo)</title>
+  <meta name="description" content="Browser-based voice agent demo for Sam's Club: Cart Recovery and Order Assistant with Natalie." />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white text-slate-900 antialiased">
@@ -12,7 +12,7 @@
 
   <header class="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
     <div class="flex items-center gap-2">
-      <span class="text-2xl font-semibold tracking-tight">nova<span class="text-emerald-600">mart</span></span>
+      <span class="text-2xl font-bold tracking-tight text-[#0067a0]">Sam's Club</span>
       <span class="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">Voice Agents</span>
     </div>
     <div class="flex items-center gap-4">
@@ -140,6 +140,11 @@
       <div>
         <label for="set-model" class="block text-sm font-medium text-slate-800">Model <span class="font-normal text-slate-500">(optional)</span></label>
         <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+      </div>
+      <div>
+        <label for="set-voice" class="block text-sm font-medium text-slate-800">Agent voice</label>
+        <select id="set-voice" aria-describedby="set-voice-help" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
+        <p id="set-voice-help" class="mt-1 text-xs text-slate-600">OpenAI voices sound natural and need an OpenAI key. Without one, the free browser voice is used.</p>
       </div>
       <label class="flex items-center gap-2 text-sm text-slate-700">
         <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400" />

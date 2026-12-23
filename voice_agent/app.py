@@ -19,6 +19,7 @@ from .llm import LLMProvider, OpenAICompatibleProvider
 from .providers import PRESETS, valid_model
 from .repository import JsonRepository, Repository
 from .state import InvalidStateToken, sign_state, verify_state
+from .tts import VOICES, TTSError, TTSRequest, synthesize
 from .turn import TurnRequest, new_state, run_turn
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -75,6 +76,16 @@ def _build_llm(settings: Settings) -> LLMProvider:
     )
 
 
+def _server_tts_key(settings: Settings) -> str:
+    """The server's key can voice too, but only when the server itself is configured for OpenAI."""
+    on_openai = settings.llm_provider == "openai" and settings.llm_base_url.startswith("https://api.openai.com")
+    return settings.llm_api_key if on_openai else ""
+
+
+def get_tts_transport():  # overridden in tests
+    return None
+
+
 def get_repo(settings: Settings = Depends(get_settings)) -> Repository:
     return _build_repo(settings.data_dir)
 
@@ -108,6 +119,8 @@ def create_app() -> FastAPI:
                 {"id": p.id, "label": p.label, "default_model": p.default_model, "key_url": p.key_url, "needs_key": p.needs_key}
                 for p in PRESETS.values()
             ],
+            "server_tts_available": bool(_server_tts_key(settings)),
+            "tts_voices": list(VOICES),
         }
 
     @app.get("/api/agents")
@@ -164,6 +177,31 @@ def create_app() -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+
+    @app.post("/api/tts")
+    async def tts(
+        req: TTSRequest,
+        settings: Settings = Depends(get_settings),
+        transport=Depends(get_tts_transport),
+        x_demo_code: str | None = Header(default=None),
+        x_llm_provider: str | None = Header(default=None),
+        x_llm_key: str | None = Header(default=None),
+    ) -> StreamingResponse:
+        if req.voice not in VOICES:
+            raise HTTPException(400, "Unknown voice")
+        if x_llm_key and (x_llm_provider or "openai") == "openai":
+            key = x_llm_key.strip()
+        else:
+            key = _server_tts_key(settings)
+            if not key:
+                raise HTTPException(400, "The OpenAI voice needs an OpenAI API key. Add one in Settings.")
+            if settings.demo_access_code and not hmac.compare_digest(x_demo_code or "", settings.demo_access_code):
+                raise HTTPException(401, "Invalid or missing demo access code")
+        try:
+            audio = await synthesize(req.text, req.voice, key, transport)
+        except TTSError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        return StreamingResponse(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
     public_dir = ROOT_DIR / "public"
     if public_dir.is_dir():  # local dev + containers; on Vercel the CDN serves public/ directly

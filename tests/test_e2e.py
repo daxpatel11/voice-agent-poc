@@ -1,7 +1,7 @@
 """Playwright end-to-end tests against a real server (offline scripted LLM) in local Chrome.
 
 Speech APIs are replaced in the page with deterministic fakes so the voice loop (partials, end-of-speech,
-TTS queue, barge-in, pause/resume, language switch) is tested without a microphone or speakers.
+TTS queue, barge-in, pause/resume, natural-voice fallback) is tested without a microphone or speakers.
 
 Run: uv run pytest -m e2e   (uses the installed Google Chrome; set PW_CHANNEL=chromium to use bundled Chromium)
 """
@@ -105,7 +105,7 @@ def browser():
         channel = os.environ.get("PW_CHANNEL", "chrome")
         b = p.chromium.launch(
             channel=None if channel == "chromium" else channel,
-            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
         )
         yield b
         b.close()
@@ -136,39 +136,39 @@ def wait_listening(page):
 
 def test_idle_layout_matches_demo(page):
     expect(page.locator("#agent-title")).to_have_text("Cart Recovery Nudge")
-    expect(page.locator("#persona-name")).to_have_text("Simran")
-    expect(page.locator("#status")).to_have_text("Press Start Speaking to call Simran.")
+    expect(page.locator("#persona-name")).to_have_text("Natalie")
+    expect(page.locator("#status")).to_have_text("Press Start Speaking to call Natalie.")
     expect(page.locator("#transcript-heading")).to_have_text("Illustrative transcript")
-    expect(page.get_by_role("button", name="Start a call with Simran")).to_be_enabled()
+    expect(page.get_by_role("button", name="Start a call with Natalie")).to_be_enabled()
     expect(page.get_by_role("log")).to_have_attribute("aria-live", "polite")
     expect(page.locator(".live-badge")).to_have_count(0)
 
 
 def test_full_voice_call_happy_path(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
-    expect(agent_bubbles(page).first).to_contain_text("I'm Simran from NovaMart")
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("I'm Natalie from Sam's Club")
     expect(page.locator(".live-badge")).to_have_text("● Live")
     expect(page.locator("#timer")).to_be_visible()
     expect(page.get_by_role("button", name="Pause call")).to_be_visible()
 
-    for i, text in enumerate(["Sure", "Yes", "Yes", "done", "done", "done", "one time payment", "done"], start=2):
+    for i, text in enumerate(["Sure", "Yes", "Yes", "done", "done", "done", "pay in full", "done"], start=2):
         wait_listening(page)
         say(page, text)
         expect(agent_bubbles(page)).to_have_count(i)
-    expect(agent_bubbles(page).last).to_contain_text("within two working days")
+    expect(agent_bubbles(page).last).to_contain_text("within two business days")
     expect(page.locator("#transcript")).to_contain_text("get_cart")
     expect(page.locator("#transcript")).to_contain_text("place_order")
     wait_listening(page)
     say(page, "No thanks")
     expect(page.locator("#status")).to_contain_text("Call ended")
-    expect(page.locator("#transcript")).to_contain_text("Demo order NM-")
-    expect(page.get_by_role("button", name="Start a call with Simran")).to_have_text("Start again")
+    expect(page.locator("#transcript")).to_contain_text("Demo order SC-")
+    expect(page.get_by_role("button", name="Start a call with Natalie")).to_have_text("Start again")
     spoken = page.evaluate("window.__spoken.map(s => s.text).join(' ')")
-    assert "open the NovaMart app" in spoken and "Have a wonderful day" in spoken
+    assert "open the Sam's Club app" in spoken and "Have a wonderful day" in spoken
 
 
 def test_partial_transcript_shown_live(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     wait_listening(page)
     page.evaluate("window.__partial('sure I have')")
     expect(page.locator("#partial")).to_contain_text("sure I have")
@@ -176,7 +176,7 @@ def test_partial_transcript_shown_live(page):
 
 def test_barge_in_stops_tts_immediately(page):
     page.evaluate("window.__ttsMs = 5000")
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     expect(page.locator("#status")).to_contain_text("speaking")
     page.wait_for_function("() => window.__rec && window.__rec.running")
     page.evaluate("window.__partial('hold on please')")
@@ -187,17 +187,17 @@ def test_barge_in_stops_tts_immediately(page):
 
 def test_echo_of_agent_voice_does_not_barge_in(page):
     page.evaluate("window.__ttsMs = 1500")
-    page.get_by_role("button", name="Start a call with Simran").click()
-    page.wait_for_function("() => window.__spoken.some(s => s.text.includes('Simran')) && window.__rec && window.__rec.running")
-    page.evaluate("window.__partial('Simran from')")
-    page.evaluate("window.__say('Simran from NovaMart')")
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    page.wait_for_function("() => window.__spoken.some(s => s.text.includes('Natalie')) && window.__rec && window.__rec.running")
+    page.evaluate("window.__partial('Natalie from')")
+    page.evaluate("window.__say('Natalie from Sams Club')")
     assert page.evaluate("window.__cancels") == 0
     page.wait_for_timeout(1500)
     expect(page.locator("#transcript .bubble-user")).to_have_count(0)  # echo never becomes a user turn
 
 
 def test_pause_and_resume(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     wait_listening(page)
     page.get_by_role("button", name="Pause call").click()
     expect(page.locator("#status")).to_have_text("Paused")
@@ -211,19 +211,33 @@ def test_pause_and_resume(page):
     expect(agent_bubbles(page)).to_have_count(2)
 
 
-def test_language_switch_updates_tts_and_stt_locale(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
-    wait_listening(page)
-    say(page, "Hindi mein baat karo")
-    expect(agent_bubbles(page).last).to_contain_text("कार्ट")
-    expect(page.locator("#lang-chip")).to_have_text("Hindi")
-    page.wait_for_function("() => window.__rec && window.__rec.running && window.__rec.lang === 'hi-IN'")
-    assert page.evaluate("window.__spoken.at(-1).lang") == "hi-IN"
-    expect(agent_bubbles(page).last).to_have_attribute("lang", "hi")
+def test_order_assistant_voice_order_with_change_of_mind(page):
+    page.get_by_role("button", name="Order Assistant").click()
+    expect(page.locator(".live-badge")).to_have_count(0)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("What's your name?")
+    steps = [
+        ("I'm Sudarshan", "Hi Sudarshan"),
+        ("let's do some pizza", "Which one would you like?"),
+        ("one pepperoni pizza", "whole 16-inch pizza or a slice"),
+        ("a slice", "adding a slice of pepperoni pizza"),
+        ("actually make it a whole pizza", "updated that to a whole pepperoni pizza"),
+        ("that's it", "pickup at the club or delivery"),
+        ("pickup", "$9.98"),
+    ]
+    for i, (text, reply) in enumerate(steps, start=2):
+        wait_listening(page)
+        say(page, text)
+        expect(agent_bubbles(page)).to_have_count(i)
+        expect(agent_bubbles(page).last).to_contain_text(reply)
+    log = page.locator("#transcript")
+    for tool in ("search_products", "add_item_to_cart", "modify_cart", "place_order"):
+        expect(log).to_contain_text(tool)
+    expect(log).to_contain_text("updated to 1 × pepperoni pizza (whole 16-inch pizza)")
 
 
 def test_typed_opt_out_ends_call(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     wait_listening(page)
     page.get_by_label("Type a reply instead of speaking").fill("Please stop calling me")
     page.get_by_role("button", name="Send").click()
@@ -238,6 +252,78 @@ def test_keyboard_only_start_and_pause(page):
     expect(page.locator("#status")).to_have_text("Paused")
 
 
+FAKE_TURN_BODY = (
+    'data: {"type": "sentence", "text": "Hello from your key.", "lang": "en", "locale": "en-US"}\n\n'
+    'data: {"type": "sentence", "text": "How can I help?", "lang": "en", "locale": "en-US"}\n\n'
+    'data: {"type": "state", "state": {"language": "en", "ended": false, "orders": []}, "token": "t"}\n\n'
+    'data: {"type": "done", "reply": "Hello from your key. How can I help?"}\n\n'
+)
+
+
+def _wav(ms: int = 150) -> bytes:
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * (8 * ms))
+    return buf.getvalue()
+
+
+def _openai_key_page(browser, keyless_url, voice="nova"):
+    ctx, page = _keyless_page(browser, keyless_url)
+    page.route("**/api/agents/*/turn", lambda route: route.fulfill(status=200, content_type="text/event-stream", body=FAKE_TURN_BODY))
+    page.get_by_role("button", name="Add API key").click()
+    dialog = page.get_by_role("dialog", name="AI settings")
+    dialog.get_by_label("Provider").select_option("openai")
+    dialog.get_by_label("API key").fill("sk-test-browser-key")
+    dialog.get_by_label("Agent voice").select_option(voice)
+    dialog.get_by_role("button", name="Save").click()
+    return ctx, page
+
+
+def test_openai_voice_speaks_each_sentence_via_tts_proxy(browser, keyless_url):
+    ctx, page = _openai_key_page(browser, keyless_url)
+    requests = []
+
+    def fake_tts(route):
+        requests.append((route.request.headers, route.request.post_data_json))
+        route.fulfill(status=200, content_type="audio/wav", body=_wav())
+
+    page.route("**/api/tts", fake_tts)
+    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · Nova voice")
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("Hello from your key. How can I help?")
+    wait_listening(page)
+    assert [body["text"] for _, body in requests] == ["Hello from your key.", "How can I help?"]
+    assert requests[0][1]["voice"] == "nova" and requests[0][0]["x-llm-key"] == "sk-test-browser-key"
+    assert page.evaluate("window.__spoken.length") == 0  # natural voice used, not the browser voice
+    ctx.close()
+
+
+def test_openai_voice_failure_falls_back_to_browser_voice(browser, keyless_url):
+    ctx, page = _openai_key_page(browser, keyless_url, voice="coral")
+    page.route("**/api/tts", lambda route: route.fulfill(status=401, content_type="application/json", body='{"detail": "Voice service error (401)"}'))
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(page.locator("#banner")).to_contain_text("Natural voice unavailable")
+    expect(agent_bubbles(page).first).to_contain_text("How can I help?")
+    page.wait_for_function("() => window.__spoken.length === 2")
+    ctx.close()
+
+
+def test_browser_voice_choice_skips_tts_proxy(browser, keyless_url):
+    ctx, page = _openai_key_page(browser, keyless_url, voice="browser")
+    hits = []
+    page.route("**/api/tts", lambda route: (hits.append(1), route.abort()))
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    page.wait_for_function("() => window.__spoken.length === 2")
+    assert hits == []
+    ctx.close()
+
+
 def _keyless_page(browser, keyless_url):
     ctx = browser.new_context(base_url=keyless_url, permissions=["microphone"])
     ctx.add_init_script(FAKE_SPEECH)
@@ -249,14 +335,14 @@ def _keyless_page(browser, keyless_url):
 def test_keyless_server_asks_for_settings_then_runs_scripted_demo(browser, keyless_url):
     ctx, page = _keyless_page(browser, keyless_url)
     expect(page.get_by_role("button", name="Add API key")).to_be_visible()
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     dialog = page.get_by_role("dialog", name="AI settings")
     expect(dialog).to_be_visible()
     dialog.get_by_label("Provider").select_option("demo")
     expect(dialog.get_by_label("API key")).to_be_hidden()
     dialog.get_by_role("button", name="Save").click()  # saving continues straight into the call
-    expect(agent_bubbles(page).first).to_contain_text("I'm Simran from NovaMart")
-    expect(page.locator("#settings-label")).to_have_text("Scripted demo")
+    expect(agent_bubbles(page).first).to_contain_text("I'm Natalie from Sam's Club")
+    expect(page.locator("#settings-label")).to_have_text("Scripted demo · browser voice")
     ctx.close()
 
 
@@ -269,21 +355,20 @@ def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyle
         route.fulfill(
             status=200,
             content_type="text/event-stream",
-            body='data: {"type": "sentence", "text": "Hello from your key.", "lang": "en", "locale": "en-IN"}\n\n'
-            'data: {"type": "state", "state": {"language": "en", "ended": false, "orders": []}, "token": "t"}\n\n'
-            'data: {"type": "done", "reply": "Hello from your key."}\n\n',
+            body=FAKE_TURN_BODY,
         )
 
     page.route("**/api/agents/*/turn", fake_turn)
+    page.route("**/api/tts", lambda route: route.fulfill(status=200, content_type="audio/wav", body=_wav()))
     page.get_by_role("button", name="Add API key").click()
     dialog = page.get_by_role("dialog", name="AI settings")
     dialog.get_by_label("Provider").select_option("openai")
     dialog.get_by_label("API key").fill("sk-test-browser-key")
     dialog.get_by_label("Model").fill("gpt-4o-mini")
     dialog.get_by_role("button", name="Save").click()
-    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini")
+    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · Nova voice")
     assert page.evaluate("() => localStorage.getItem('llmSettings')") is None  # not remembered by default
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     expect(agent_bubbles(page).first).to_contain_text("Hello from your key.")
     assert seen["x-llm-key"] == "sk-test-browser-key"
     assert seen["x-llm-provider"] == "openai" and seen["x-llm-model"] == "gpt-4o-mini"
@@ -291,7 +376,7 @@ def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyle
 
 
 def test_turn_pipeline_shows_stage_timings(page):
-    page.get_by_role("button", name="Start a call with Simran").click()
+    page.get_by_role("button", name="Start a call with Natalie").click()
     rows = page.locator("#pipeline-list > li")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("Call connected (greeting)")

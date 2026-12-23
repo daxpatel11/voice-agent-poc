@@ -1,33 +1,35 @@
 {
   "cust_001": {
     "customer_id": "cust_001",
-    "first_name": "Aarav",
+    "first_name": "Jordan",
     "preferred_language": "en",
     "items": [
       {
-        "sku": "SKU-IPAD-MINI-128",
-        "name": "iPad mini (128 GB, Wi-Fi)",
-        "short_name": "iPad mini",
-        "unit_price": 49900,
+        "sku": "SC-TV-SAMSUNG-65",
+        "variant": "65-inch",
+        "name": "Samsung 65\" Class Crystal UHD 4K Smart TV",
+        "short_name": "Samsung 65-inch TV",
+        "unit_price": 449.98,
         "quantity": 1,
-        "currency": "INR",
-        "added_at": "2026-12-20T18:42:00+05:30"
+        "currency": "USD",
+        "added_at": "2026-12-20T18:42:00-06:00"
       }
     ]
   },
   "cust_002": {
     "customer_id": "cust_002",
-    "first_name": "Priya",
-    "preferred_language": "hi",
+    "first_name": "Taylor",
+    "preferred_language": "en",
     "items": [
       {
-        "sku": "SKU-AIRFRYER-4L",
-        "name": "Philips Air Fryer 4.1 L",
-        "short_name": "air fryer",
-        "unit_price": 8999,
+        "sku": "SC-NINJA-AIRFRYER",
+        "variant": "6-quart",
+        "name": "Ninja 6-Quart Air Fryer",
+        "short_name": "Ninja air fryer",
+        "unit_price": 89.98,
         "quantity": 1,
-        "currency": "INR",
-        "added_at": "2026-12-21T09:15:00+05:30"
+        "currency": "USD",
+        "added_at": "2026-12-21T09:15:00-06:00"
       }
     ]
   }
