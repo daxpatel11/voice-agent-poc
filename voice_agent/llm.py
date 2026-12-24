@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Protocol, Sequence, Union
 
@@ -37,6 +38,16 @@ class LLMError(Exception):
         self.status = status
 
 
+def _error_code(body: bytes) -> str:
+    """Only the provider's short error code: raw bodies can carry account/org identifiers we don't log."""
+    try:
+        err = json.loads(body).get("error") or {}
+        code = err.get("code") or err.get("type") if isinstance(err, dict) else None
+    except (ValueError, AttributeError):
+        code = None
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", code) else "unknown"
+
+
 class LLMProvider(Protocol):
     def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]: ...
 
@@ -55,6 +66,7 @@ class OpenAICompatibleProvider:
         temperature: float = 0.4,
         max_tokens: int = 250,
         transport: httpx.AsyncBaseTransport | None = None,
+        provider_id: str = "custom",
     ):
         if not api_key:
             raise LLMError("LLM_API_KEY is not set")
@@ -64,6 +76,8 @@ class OpenAICompatibleProvider:
             "Content-Type": "application/json",
         }
         self._model = model
+        self.provider_id = provider_id
+        self.model = model
         self._timeout = timeout
         self._temperature = temperature
         self._max_tokens = max_tokens
@@ -87,8 +101,9 @@ class OpenAICompatibleProvider:
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             async with client.stream("POST", self._url, headers=self._headers, json=payload) as resp:
                 if resp.status_code >= 400:
-                    body = (await resp.aread()).decode(errors="replace")[:300]
-                    raise LLMError(f"LLM HTTP {resp.status_code}: {body}", status=resp.status_code)
+                    raise LLMError(
+                        f"LLM HTTP {resp.status_code} ({_error_code(await resp.aread())})", status=resp.status_code
+                    )
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -116,6 +131,9 @@ class OpenAICompatibleProvider:
 
 class FakeLLM:
     """Test double: replays scripted rounds and records what it was sent. Never touches the network."""
+
+    provider_id = "fake"
+    model = "fake"
 
     def __init__(self, rounds: Sequence[Sequence[LLMEvent]]):
         self._rounds = list(rounds)

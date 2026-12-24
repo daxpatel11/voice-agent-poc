@@ -43,6 +43,9 @@ _NOT_NAMES = {"good", "fine", "great", "okay", "ok", "looking", "here", "just", 
 
 
 class ScriptedDemoLLM:
+    provider_id = "demo"
+    model = "scripted"
+
     async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
         system = messages[0]["content"]
         script = _order_script if "[ask_order]" in system else _cart_script

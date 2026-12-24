@@ -75,3 +75,14 @@ async def test_reasoning_models_use_low_effort_for_voice_latency():
     )
     [e async for e in llm.stream([{"role": "user", "content": "hi"}], [])]
     assert seen["body"]["reasoning_effort"] == "low"
+
+
+async def test_http_error_keeps_only_provider_error_code():
+    body = {"error": {"message": "Rate limit for org_SECRET123", "code": "rate_limit_exceeded"}}
+    llm = OpenAICompatibleProvider(
+        base_url="https://x", api_key="k", model="m",
+        transport=httpx.MockTransport(lambda r: httpx.Response(429, json=body)),
+    )
+    with pytest.raises(LLMError) as err:
+        [e async for e in llm.stream([{"role": "user", "content": "hi"}], [])]
+    assert str(err.value) == "LLM HTTP 429 (rate_limit_exceeded)" and err.value.status == 429

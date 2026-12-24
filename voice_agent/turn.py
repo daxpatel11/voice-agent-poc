@@ -226,7 +226,13 @@ async def run_turn(
             if spans and "end_ms" not in spans[-1]:
                 spans[-1]["end_ms"] = ms()
                 spans[-1]["error"] = True
-            log.warning("LLM failure on call %s: %s", state.call_id, scrub_secrets(str(exc)))
+            log.warning(
+                "LLM failure on call %s provider_id=%s model=%s: %s",
+                state.call_id,
+                getattr(llm, "provider_id", "unknown"),
+                getattr(llm, "model", "unknown"),
+                scrub_secrets(str(exc)) if isinstance(exc, LLMError) else type(exc).__name__,
+            )
             yield _llm_error_event(exc)
             if not reply_parts:
                 yield canned("llm_error")
@@ -242,6 +248,8 @@ async def run_turn(
             {
                 "event": "turn",
                 "agent": agent.id,
+                "provider_id": getattr(llm, "provider_id", "unknown"),
+                "model": getattr(llm, "model", "unknown"),
                 "call_id": state.call_id,
                 "turn": state.turns,
                 "first_sentence_ms": round(first_sentence_ms) if first_sentence_ms else None,

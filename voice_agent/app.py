@@ -53,7 +53,11 @@ def get_llm(
         if not valid_model(model):
             raise HTTPException(400, "Invalid model name")
         return OpenAICompatibleProvider(
-            base_url=preset.base_url, api_key=x_llm_key.strip(), model=model, timeout=settings.llm_timeout_seconds
+            base_url=preset.base_url,
+            api_key=x_llm_key.strip(),
+            model=model,
+            timeout=settings.llm_timeout_seconds,
+            provider_id=preset.id,
         )
     if not _server_llm_available(settings):
         raise HTTPException(400, "An API key is required. Open Settings to add your own.")
@@ -73,6 +77,7 @@ def _build_llm(settings: Settings) -> LLMProvider:
         auth_header=settings.llm_auth_header,
         auth_scheme=settings.llm_auth_scheme,
         timeout=settings.llm_timeout_seconds,
+        provider_id=settings.llm_provider,
     )
 
 
