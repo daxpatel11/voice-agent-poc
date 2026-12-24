@@ -5,7 +5,7 @@
 // TTS interface:  speak(text, locale, {onStart, onBoundary}) -> Promise<"done"|"cancelled">, cancel(), supported, label
 //                 optional: prefetch(text), warm(), close(), echoCancelled (output is removed from the mic signal)
 
-import { DeepgramSTT, ElevenLabsTTS } from "./streaming.js";
+import { DeepgramSTT, DeepgramTTS, ElevenLabsTTS } from "./streaming.js";
 
 const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -246,7 +246,8 @@ export class OpenAITTS {
 }
 
 /**
- * voice: "browser", an OpenAI voice id (only when an OpenAI key is available) or "el:<ElevenLabs voice id>".
+ * voice: "browser", an OpenAI voice id (only when an OpenAI key is available), "el:<ElevenLabs voice id>"
+ *        or "dg:<Deepgram Aura-2 model>" (uses the Deepgram key).
  * stt:   "browser" or "deepgram" (needs deepgramKey and getStream, the echo-cancelled mic stream).
  */
 export function createSpeechProviders(
@@ -256,7 +257,9 @@ export function createSpeechProviders(
   let tts;
   if (voice?.startsWith("el:") && elevenKey) {
     tts = new ElevenLabsTTS({ apiKey: elevenKey, voiceId: voice.slice(3), fallback: new BrowserTTS(), onFallback });
-  } else if (voice && voice !== "browser" && !voice.startsWith("el:")) {
+  } else if (voice?.startsWith("dg:") && deepgramKey) {
+    tts = new DeepgramTTS({ apiKey: deepgramKey, voiceId: voice.slice(3), fallback: new BrowserTTS(), onFallback });
+  } else if (voice && voice !== "browser" && !/^(el|dg):/.test(voice)) {
     tts = new OpenAITTS({ voice, getHeaders, onFallback });
   } else {
     tts = new BrowserTTS();

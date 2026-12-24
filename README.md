@@ -131,7 +131,7 @@ The key does pass through this app's server on its way to the provider, so only 
 Open **⚙ AI settings** → *Streaming speech*, paste a Deepgram key (speech-to-text: Nova-3) and an ElevenLabs key (voice: Flash v2.5), then pick an ElevenLabs voice (Jessica is the default). The OpenAI key is still used for the LLM. Keys stay in the browser, which connects straight to each vendor over WebSocket.
 
 - **STT:** Deepgram live streaming with interim results; end of turn comes from `speech_final`/`UtteranceEnd`, with `endpointing=450`.
-- **TTS:** an ElevenLabs WebSocket per sentence, PCM played through Web Audio. The next sentence is prefetched.
+- **TTS:** Deepgram Aura-2 (same Deepgram key; Thalia is the default) or ElevenLabs. Either way it's a WebSocket per sentence, PCM played through Web Audio. The next sentence is prefetched.
 - **Barge-in:** a local VAD on the echo-cancelled mic stops the agent within about 200 ms. If no words follow within 1.5 s, it was a false interruption and the agent resumes.
 - **Interruptions are recorded:** the transcript shows `✋ Interrupted by user at mm:ss`, and the agent's turn in history becomes `<what was actually spoken> … [interrupted by user at mm:ss]`, so the LLM knows where it was cut off.
 - **Hold phrases:** "Let me check." / "One moment." are spoken while a tool runs.

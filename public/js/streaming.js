@@ -7,6 +7,8 @@ const DEEPGRAM_URL = "wss://api.deepgram.com/v1/listen";
 const ELEVEN_URL = "wss://api.elevenlabs.io/v1/text-to-speech";
 export const ELEVEN_MODEL = "eleven_flash_v2_5";
 const ELEVEN_RATE = 24000;
+const DG_SPEAK_URL = "wss://api.deepgram.com/v1/speak";
+const DG_TTS_RATE = 24000;
 const MAX_TTS_IN_FLIGHT = 2; // current sentence + next (free tiers allow few concurrent requests)
 
 // ---------- Speech-to-text: Deepgram -------------------------------------------------
@@ -286,7 +288,9 @@ export class ElevenLabsTTS {
     this._current = null;
   }
 
-  get label() { return this.failed ? "Browser" : "ElevenLabs"; }
+  get vendor() { return "ElevenLabs"; }
+  get rate() { return ELEVEN_RATE; }
+  get label() { return this.failed ? "Browser" : this.vendor; }
   /** Plays through Web Audio, which Chrome's echo canceller removes from the mic signal. */
   get echoCancelled() { return !this.failed; }
 
@@ -336,12 +340,15 @@ export class ElevenLabsTTS {
     if (!job || job.ws.readyState > WebSocket.OPEN) job = this._open();
     job.sent = true;
     job.ready.then(() => {
-      if (job.ws.readyState !== WebSocket.OPEN) return;
-      job.ws.send(JSON.stringify({ text: text + " ", flush: true }));
-      job.ws.send(JSON.stringify({ text: "" }));
+      if (job.ws.readyState === WebSocket.OPEN) this._sendText(job.ws, text);
     });
     this._jobs.set(text, job);
     return job;
+  }
+
+  _sendText(ws, text) {
+    ws.send(JSON.stringify({ text: text + " ", flush: true }));
+    ws.send(JSON.stringify({ text: "" }));
   }
 
   _inFlight() {
@@ -362,7 +369,7 @@ export class ElevenLabsTTS {
     this._jobs.delete(text);
     await this.player.resume();
     if (gen !== this._gen) return "cancelled";
-    const out = this.player.stream(ELEVEN_RATE, { onStart: opts.onStart });
+    const out = this.player.stream(this.rate, { onStart: opts.onStart });
     this._current = out;
     const pulse = setInterval(() => this.player.level() > 0.02 && opts.onBoundary?.(), 100); // orb follows real output
     let i = 0;
@@ -400,5 +407,50 @@ export class ElevenLabsTTS {
     try { this._warm?.ws.close(); } catch { /* closed */ }
     this._warm = null;
     this.player.close();
+  }
+}
+
+// ---------- Text-to-speech: Deepgram Aura-2 -------------------------------------------
+
+/** Same streaming, prefetch and barge-in behaviour as ElevenLabs; only the wire protocol differs. */
+export class DeepgramTTS extends ElevenLabsTTS {
+  get vendor() { return "Deepgram"; }
+  get rate() { return DG_TTS_RATE; }
+
+  _open() {
+    const params = new URLSearchParams({ model: this.voiceId, encoding: "linear16", sample_rate: String(DG_TTS_RATE) });
+    const ws = new WebSocket(`${DG_SPEAK_URL}?${params}`, ["token", this.apiKey]);
+    ws.binaryType = "arraybuffer";
+    const job = { ws, chunks: [], done: false, error: null, sent: false, notify: () => {} };
+    job.ready = new Promise((resolve) => (ws.onopen = resolve));
+    ws.onmessage = (e) => {
+      if (typeof e.data !== "string") {
+        job.chunks.push(new Uint8Array(e.data));
+      } else {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === "Flushed") {
+          job.done = true;
+          try { ws.send(JSON.stringify({ type: "Close" })); } catch { /* closed */ }
+        } else if (m.type === "Warning" || m.type === "Error") {
+          job.error = m.description || m.code || "Deepgram error";
+        }
+      }
+      job.notify();
+    };
+    ws.onclose = (e) => {
+      if (this._warm === job) this._warm = null;
+      if (!job.done) {
+        if (job.sent && !job.chunks.length) job.error ??= e.reason || `connection closed (${e.code}); check the Deepgram key`;
+        job.done = true;
+      }
+      job.notify();
+    };
+    return job;
+  }
+
+  _sendText(ws, text) {
+    ws.send(JSON.stringify({ type: "Speak", text }));
+    ws.send(JSON.stringify({ type: "Flush" }));
   }
 }

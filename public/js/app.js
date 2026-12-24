@@ -1,7 +1,7 @@
 import { getJSON } from "./api.js";
 import {
   clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,
-  loadSpeechSettings, saveSpeechSettings, effectiveStt, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE,
+  loadSpeechSettings, saveSpeechSettings, effectiveStt, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE, DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE,
 } from "./settings.js";
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
@@ -261,6 +261,7 @@ function hasUsableLlm() {
 function effectiveVoice() {
   const v = loadVoice();
   if (v.startsWith("el:")) return loadSpeechSettings().elevenKey ? v : "browser";
+  if (v.startsWith("dg:")) return loadSpeechSettings().deepgramKey ? v : "browser";
   return v !== "browser" && openAiVoiceAvailable(config.server_tts_available) ? v : "browser";
 }
 
@@ -284,15 +285,18 @@ async function loadElevenVoices(key) {
 function voiceLabel(v) {
   if (v === "browser") return "browser voice";
   if (v.startsWith("el:")) return `${elevenVoices.find((x) => `el:${x.id}` === v)?.name || "ElevenLabs"} voice`;
+  if (v.startsWith("dg:")) return `${DEEPGRAM_VOICES.find((x) => `dg:${x.id}` === v)?.name || "Deepgram"} voice`;
   return `${v[0].toUpperCase() + v.slice(1)} voice`;
 }
 
 function renderVoiceOptions(selected) {
   const cap = (v) => v[0].toUpperCase() + v.slice(1);
   const el = elevenVoices.map((v) => `<option value="el:${escapeHtml(v.id)}">${escapeHtml(v.name)}${v.desc ? ` · ${escapeHtml(v.desc)}` : ""}</option>`).join("");
+  const dg = DEEPGRAM_VOICES.map((v) => `<option value="dg:${v.id}">${v.name} · ${v.desc}${v.id === DEEPGRAM_VOICES[0].id ? " (recommended)" : ""}</option>`).join("");
   const oa = (config.tts_voices || []).map((v) => `<option value="${v}">${cap(v)}${v === "nova" ? " (recommended)" : ""}</option>`).join("");
   els.setVoice.innerHTML =
     '<option value="browser">Browser voice (free)</option>' +
+    `<optgroup label="Deepgram Aura-2 (streaming, uses the Deepgram key)">${dg}</optgroup>` +
     `<optgroup label="ElevenLabs (streaming, needs key)">${el}</optgroup>` +
     `<optgroup label="OpenAI (needs OpenAI key)">${oa}</optgroup>`;
   els.setVoice.value = selected;
@@ -341,7 +345,9 @@ async function openSettings() {
   if (sp.elevenKey) loadElevenVoices(sp.elevenKey).then(() => renderVoiceOptions(els.setVoice.value));
   // Adding a key is a strong hint: switch to that engine (still changeable before saving).
   els.setDgKey.oninput = () => {
-    if (els.setDgKey.value.trim()) els.setStt.value = "deepgram";
+    if (!els.setDgKey.value.trim()) return;
+    els.setStt.value = "deepgram";
+    if (els.setVoice.value === "browser") els.setVoice.value = DEFAULT_DEEPGRAM_VOICE;
   };
   els.setElKey.onchange = () => {
     const key = els.setElKey.value.trim();

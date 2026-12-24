@@ -61,6 +61,18 @@ export const ELEVEN_VOICES = [
 ];
 export const DEFAULT_ELEVEN_VOICE = `el:${ELEVEN_VOICES[0].id}`;
 
+// Deepgram Aura-2 English voices (model ids). Uses the same Deepgram key as speech recognition.
+export const DEEPGRAM_VOICES = [
+  { id: "aura-2-thalia-en", name: "Thalia", desc: "female" },
+  { id: "aura-2-andromeda-en", name: "Andromeda", desc: "female" },
+  { id: "aura-2-helena-en", name: "Helena", desc: "female" },
+  { id: "aura-2-asteria-en", name: "Asteria", desc: "female" },
+  { id: "aura-2-luna-en", name: "Luna", desc: "female" },
+  { id: "aura-2-apollo-en", name: "Apollo", desc: "male" },
+  { id: "aura-2-orion-en", name: "Orion", desc: "male" },
+];
+export const DEFAULT_DEEPGRAM_VOICE = `dg:${DEEPGRAM_VOICES[0].id}`;
+
 export function isRemembered() {
   return localStorage.getItem(KEY) !== null;
 }
@@ -75,7 +87,7 @@ export function llmHeaders(settings = loadLlmSettings()) {
   return h;
 }
 
-// Voice preference (not secret): "browser", an OpenAI voice id, or "el:<ElevenLabs voice id>". Default: a natural OpenAI voice when possible.
+// Voice preference (not secret): "browser", an OpenAI voice id, "el:<ElevenLabs voice id>" or "dg:<Deepgram model>". Default: a natural OpenAI voice when possible.
 const VOICE_KEY = "ttsVoice";
 export const DEFAULT_VOICE = "nova";
 

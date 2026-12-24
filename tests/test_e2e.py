@@ -427,16 +427,34 @@ class FakeVendors:
         self.el_fail: str | None = None
         self.dg, self.dg_urls, self.audio_bytes = [], [], 0
         self.el_texts, self.el_init = [], []
+        self.speak_urls, self.speak_texts = [], []
         ctx.route_web_socket(re.compile(r"wss://api\.deepgram\.com/.*"), self._deepgram)
         ctx.route_web_socket(re.compile(r"wss://api\.elevenlabs\.io/.*"), self._eleven)
 
     def _deepgram(self, ws):
+        if "/v1/speak" in ws.url:
+            return self._speak(ws)
         self.dg.append(ws)
         self.dg_urls.append(ws.url)
 
         def on(m):
             if isinstance(m, bytes):
                 self.audio_bytes += len(m)
+
+        ws.on_message(on)
+
+    def _speak(self, ws):
+        self.speak_urls.append(ws.url)
+
+        def on(m):
+            d = self.json.loads(m)
+            if d.get("type") == "Speak":
+                self.speak_texts.append(d["text"])
+            elif d.get("type") == "Flush":
+                import base64
+
+                ws.send(base64.b64decode(_pcm_b64(self.audio_ms)))
+                ws.send(self.json.dumps({"type": "Flushed", "sequence_id": 0}))
 
         ws.on_message(on)
 
@@ -481,10 +499,10 @@ def quiet_browser(pw, tmp_path_factory):
     b.close()
 
 
-def _stream_page(quiet_browser, base_url, audio_ms=200):
+def _stream_page(quiet_browser, base_url, audio_ms=200, setup=SPEECH_SETUP):
     ctx = quiet_browser.new_context(base_url=base_url, permissions=["microphone"])
     ctx.add_init_script(FAKE_SPEECH)
-    ctx.add_init_script(SPEECH_SETUP)
+    ctx.add_init_script(setup)
     vendors = FakeVendors(ctx, audio_ms)
     page = ctx.new_page()
     page.goto("/?debug")
@@ -586,3 +604,21 @@ def test_vad_fires_on_sustained_voice_not_echo_or_short_noise(page):
         }"""
     )
     assert result == [0, 0, 0, 0, 1, 1]
+
+
+def test_deepgram_aura_voice_needs_only_the_deepgram_key(quiet_browser, base_url):
+    setup = (
+        "localStorage.setItem('speechSettings', JSON.stringify({stt: 'deepgram', deepgramKey: 'dg-test-key', elevenKey: ''}));"
+        "localStorage.setItem('ttsVoice', 'dg:aura-2-thalia-en');"
+    )
+    ctx, page, vendors = _stream_page(quiet_browser, base_url, setup=setup)
+    expect(page.locator("#settings-label")).to_contain_text("Thalia voice · Deepgram")
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("Natalie")
+    wait_listening(page)
+    assert "model=aura-2-thalia-en" in vendors.speak_urls[0] and "encoding=linear16" in vendors.speak_urls[0]
+    assert any("Natalie" in t for t in vendors.speak_texts)
+    assert page.evaluate("window.__spoken.length") == 0  # Aura spoke, not the browser voice
+    assert "TTS · Deepgram" in page.content()
+    ctx.close()
+
