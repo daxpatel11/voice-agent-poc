@@ -77,7 +77,7 @@ class OpenAICompatibleProvider:
             "temperature": self._temperature,
             "max_tokens": self._max_tokens,
         }
-        if self._model.startswith(("openai/gpt-oss", "gpt-oss")):
+        if self._model.startswith(("openai/gpt-oss", "gpt-oss")) or self._model == "sarvam-105b":
             # Reasoning models: keep thinking short for voice latency; reasoning tokens count toward the limit.
             payload["reasoning_effort"] = "low"
             payload["max_tokens"] = self._max_tokens + 1000

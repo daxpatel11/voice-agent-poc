@@ -32,12 +32,19 @@ PRESETS: dict[str, ProviderPreset] = {
             "gemini-2.0-flash",
             "https://aistudio.google.com/apikey",
         ),
+        ProviderPreset(
+            "sarvam",
+            "Sarvam AI (free credits)",
+            "https://api.sarvam.ai/v1",
+            "sarvam-105b-conversations",
+            "https://dashboard.sarvam.ai",
+        ),
         ProviderPreset("demo", "Scripted demo (no key, offline)", "", "", "", needs_key=False),
     ]
 }
 
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,100}$")
-_SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_-]{4}|gsk_|AIza)[A-Za-z0-9_\-*]{6,}")
+_SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_-]{4}|sk_|gsk_|AIza)[A-Za-z0-9_\-*]{6,}")
 
 
 def valid_model(model: str) -> bool:
