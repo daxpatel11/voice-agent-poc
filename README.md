@@ -88,14 +88,6 @@ LLM_PROVIDER=fake uv run uvicorn api.index:app --port 8000
 | `STATE_SECRET` | random per process | **Required in production.** It must be the same on every instance |
 | `DEMO_ACCESS_CODE` | empty | If set, the UI asks for it and the API rejects turns without it. This protects your key on a public URL |
 
-**Behind a corporate proxy?** If the agent says "I'm having a little trouble" and the server log shows a DNS (`nodename nor servname`) or `CERTIFICATE_VERIFY_FAILED` error, the browser is reaching the internet through the system PAC file but Python isn't. Run:
-
-```bash
-CORP_PROXY=http://<your-proxy>:8080 scripts/run-behind-proxy.sh
-```
-
-Deepgram and ElevenLabs aren't affected: the browser connects to them directly.
-
 ## Turn pipeline (latency view)
 
 The **Turn pipeline** panel under the call shows one timeline per turn, built from real measurements. The rows are:
