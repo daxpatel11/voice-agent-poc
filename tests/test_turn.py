@@ -42,7 +42,18 @@ async def test_tool_round_trip_feeds_result_back_and_caches_fact(agent, repo):
     from voice_agent.prompt import build_system_prompt
 
     assert '"total": 449.98' in build_system_prompt(agent, state)  # next turn's prompt carries the cart
-    assert of(events, "sentence")[0]["text"].startswith("You left")
+    # The hold phrase covers the tool + second LLM round; the model sees it as already said.
+    assert [e["text"] for e in of(events, "sentence")] == ["Let me look that up.", "You left a TV in your cart.", "Want a deal?"]
+    assert second[-2]["content"] == "Let me look that up."
+
+
+async def test_no_hold_phrase_on_opening_turn_or_when_model_speaks_first(agent, repo):
+    opening = FakeLLM([[ToolCall("c1", "get_cart", "{}")], [TextDelta("Hi, it's Natalie.")]])
+    events, _ = await collect(agent, repo, opening, "")
+    assert [e["text"] for e in of(events, "sentence")] == ["Hi, it's Natalie."]
+    spoke = FakeLLM([[TextDelta("Sure. "), ToolCall("c1", "get_cart", "{}")], [TextDelta("Done.")]])
+    events, _ = await collect(agent, repo, spoke, "yes", history=[Message(role="assistant", content="Hi!")])
+    assert [e["text"] for e in of(events, "sentence")] == ["Sure.", "Done."]
 
 
 async def test_disallowed_tool_is_refused(agent, repo):

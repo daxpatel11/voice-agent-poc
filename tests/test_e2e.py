@@ -100,15 +100,20 @@ def keyless_url():
 
 
 @pytest.fixture(scope="module")
-def browser():
+def pw():
     with playwright_sync.sync_playwright() as p:
-        channel = os.environ.get("PW_CHANNEL", "chrome")
-        b = p.chromium.launch(
-            channel=None if channel == "chromium" else channel,
-            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
-        )
-        yield b
-        b.close()
+        yield p
+
+
+@pytest.fixture(scope="module")
+def browser(pw):
+    channel = os.environ.get("PW_CHANNEL", "chrome")
+    b = pw.chromium.launch(
+        channel=None if channel == "chromium" else channel,
+        args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
+    )
+    yield b
+    b.close()
 
 
 @pytest.fixture
@@ -181,7 +186,7 @@ def test_barge_in_stops_tts_immediately(page):
     page.wait_for_function("() => window.__rec && window.__rec.running")
     page.evaluate("window.__partial('hold on please')")
     assert page.evaluate("window.__cancels") >= 1
-    expect(page.locator("#transcript")).to_contain_text("(interrupted)")
+    expect(page.locator("#transcript")).to_contain_text("Interrupted by user at 00:0")
     expect(page.locator("#status")).to_have_text("Listening…")
 
 
@@ -279,7 +284,7 @@ def _openai_key_page(browser, keyless_url, voice="nova"):
     page.get_by_role("button", name="Add API key").click()
     dialog = page.get_by_role("dialog", name="AI settings")
     dialog.get_by_label("Provider").select_option("openai")
-    dialog.get_by_label("API key").fill("sk-test-browser-key")
+    dialog.get_by_label("API key", exact=True).fill("sk-test-browser-key")
     dialog.get_by_label("Agent voice").select_option(voice)
     dialog.get_by_role("button", name="Save").click()
     return ctx, page
@@ -339,7 +344,7 @@ def test_keyless_server_asks_for_settings_then_runs_scripted_demo(browser, keyle
     dialog = page.get_by_role("dialog", name="AI settings")
     expect(dialog).to_be_visible()
     dialog.get_by_label("Provider").select_option("demo")
-    expect(dialog.get_by_label("API key")).to_be_hidden()
+    expect(dialog.get_by_label("API key", exact=True)).to_be_hidden()
     dialog.get_by_role("button", name="Save").click()  # saving continues straight into the call
     expect(agent_bubbles(page).first).to_contain_text("I'm Natalie from Sam's Club")
     expect(page.locator("#settings-label")).to_have_text("Scripted demo · browser voice")
@@ -363,7 +368,7 @@ def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyle
     page.get_by_role("button", name="Add API key").click()
     dialog = page.get_by_role("dialog", name="AI settings")
     dialog.get_by_label("Provider").select_option("openai")
-    dialog.get_by_label("API key").fill("sk-test-browser-key")
+    dialog.get_by_label("API key", exact=True).fill("sk-test-browser-key")
     dialog.get_by_label("Model").fill("gpt-4o-mini")
     dialog.get_by_role("button", name="Save").click()
     expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · Nova voice")
@@ -393,3 +398,191 @@ def test_turn_pipeline_shows_stage_timings(page):
     expect(newest.locator(".seg-tts")).to_have_count(1)
     expect(newest.locator("code")).to_have_text(re.compile(r"-t2$"))
     expect(page.locator("#pipeline-summary")).to_contain_text("streaming vs")
+
+
+# ---------- Streaming speech (Deepgram STT + ElevenLabs TTS), vendors mocked at the WebSocket level ----------
+
+EL_VOICE = "cgSgspJ2msm6clMCkdW9"
+SPEECH_SETUP = (
+    "localStorage.setItem('speechSettings', JSON.stringify({stt: 'deepgram', deepgramKey: 'dg-test-key', elevenKey: 'el-test-key'}));"
+    f"localStorage.setItem('ttsVoice', 'el:{EL_VOICE}');"
+)
+
+
+def _pcm_b64(ms: int) -> str:
+    import base64
+    import math
+
+    return base64.b64encode(b"".join(int(3000 * math.sin(i / 6)).to_bytes(2, "little", signed=True) for i in range(24 * ms))).decode()
+
+
+class FakeVendors:
+    """Deepgram and ElevenLabs WebSocket servers, as seen by the page."""
+
+    def __init__(self, ctx, audio_ms: int = 200):
+        import json as _json
+
+        self.json = _json
+        self.audio_ms = audio_ms
+        self.el_fail: str | None = None
+        self.dg, self.dg_urls, self.audio_bytes = [], [], 0
+        self.el_texts, self.el_init = [], []
+        ctx.route_web_socket(re.compile(r"wss://api\.deepgram\.com/.*"), self._deepgram)
+        ctx.route_web_socket(re.compile(r"wss://api\.elevenlabs\.io/.*"), self._eleven)
+
+    def _deepgram(self, ws):
+        self.dg.append(ws)
+        self.dg_urls.append(ws.url)
+
+        def on(m):
+            if isinstance(m, bytes):
+                self.audio_bytes += len(m)
+
+        ws.on_message(on)
+
+    def _eleven(self, ws):
+        def on(m):
+            d = self.json.loads(m)
+            if "xi_api_key" in d:
+                self.el_init.append(d)
+            elif d.get("text", "").strip():
+                self.el_texts.append(d["text"].strip())
+                if self.el_fail:
+                    ws.close(code=1008, reason=self.el_fail)
+                    return
+                ws.send(self.json.dumps({"audio": _pcm_b64(self.audio_ms)}))
+                ws.send(self.json.dumps({"isFinal": True}))
+
+        ws.on_message(on)
+
+    def say(self, text: str, final: bool = True):
+        msg = lambda is_final: self.json.dumps(  # noqa: E731
+            {"type": "Results", "is_final": is_final, "speech_final": is_final, "channel": {"alternatives": [{"transcript": text}]}}
+        )
+        self.dg[-1].send(msg(False))
+        if final:
+            self.dg[-1].send(msg(True))
+
+
+@pytest.fixture(scope="module")
+def quiet_browser(pw, tmp_path_factory):
+    """Fake mic plays silence (the default fake device beeps, which the VAD would rightly treat as voice)."""
+    wav = tmp_path_factory.mktemp("audio") / "silence.wav"
+    wav.write_bytes(_wav(1000))
+    channel = os.environ.get("PW_CHANNEL", "chrome")
+    b = pw.chromium.launch(
+        channel=None if channel == "chromium" else channel,
+        args=[
+            "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+            f"--use-file-for-fake-audio-capture={wav}", "--autoplay-policy=no-user-gesture-required",
+        ],
+    )
+    yield b
+    b.close()
+
+
+def _stream_page(quiet_browser, base_url, audio_ms=200):
+    ctx = quiet_browser.new_context(base_url=base_url, permissions=["microphone"])
+    ctx.add_init_script(FAKE_SPEECH)
+    ctx.add_init_script(SPEECH_SETUP)
+    vendors = FakeVendors(ctx, audio_ms)
+    page = ctx.new_page()
+    page.goto("/?debug")
+    return ctx, page, vendors
+
+
+def _wait(page, cond, timeout_ms=5000):
+    for _ in range(timeout_ms // 50):
+        if cond():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("condition not met")
+
+
+def test_streaming_call_uses_deepgram_and_elevenlabs(quiet_browser, base_url):
+    ctx, page, vendors = _stream_page(quiet_browser, base_url)
+    expect(page.locator("#settings-label")).to_contain_text("Jessica voice · Deepgram")
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("Natalie")
+    wait_listening(page)
+    assert vendors.el_init[0]["xi_api_key"] == "el-test-key"
+    assert page.evaluate("window.__spoken.length") == 0  # ElevenLabs spoke, not the browser voice
+    assert page.evaluate("window.__recs.length") == 0  # Deepgram listened, not the browser recognizer
+    url = vendors.dg_urls[0]
+    assert "model=nova-3" in url and "endpointing=450" in url and "interim_results=true" in url
+    _wait(page, lambda: vendors.audio_bytes > 3000)  # mic PCM is streaming
+
+    vendors.say("Sure")
+    # speech_final ends the turn right away (no browser-side silence timer)
+    expect(page.locator("#transcript .bubble-user").last).to_contain_text("Sure", timeout=1000)
+    expect(agent_bubbles(page)).to_have_count(2)
+    html = page.content()
+    assert "Mic · ASR · Deepgram" in html and "TTS · ElevenLabs" in html
+    ctx.close()
+
+
+def test_streaming_barge_in_is_recorded_in_history(quiet_browser, base_url):
+    ctx, page, vendors = _stream_page(quiet_browser, base_url, audio_ms=4000)
+    bodies = []
+
+    def record(route):
+        bodies.append(route.request.post_data_json)
+        route.continue_()
+
+    page.route("**/api/agents/*/turn", record)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(agent_bubbles(page).first).to_contain_text("Natalie")  # audio is playing
+    vendors.say("Natalie", final=False)  # one word the agent just said: still the user (echo-cancelled audio)
+    expect(page.locator("#transcript")).to_contain_text("Interrupted by user at 00:0")
+    vendors.say("Natalie hold on")
+    _wait(page, lambda: len(bodies) == 2)
+    assistant = bodies[1]["history"][-1]
+    assert assistant["role"] == "assistant"
+    assert re.search(r"^Hi! … \[interrupted by user at 00:0\d\]$", assistant["content"])
+    assert bodies[1]["user_text"] == "Natalie hold on"
+    ctx.close()
+
+
+def test_vad_false_interruption_resumes_agent(quiet_browser, base_url):
+    ctx, page, vendors = _stream_page(quiet_browser, base_url, audio_ms=1200)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(page.locator("#status")).to_contain_text("speaking")
+    sent = len(vendors.el_texts)
+    page.evaluate("window.__session._onVadSpeech()")  # a cough: VAD fires, but no words follow
+    expect(page.locator("#status")).to_have_text("Listening…")
+    expect(page.locator("#status")).to_contain_text("speaking", timeout=3000)  # resumed
+    assert len(vendors.el_texts) > sent  # the cut-off sentence is spoken again
+    expect(page.locator("#transcript")).not_to_contain_text("Interrupted")
+    first = agent_bubbles(page).first.inner_text()
+    assert first.count("Natalie") == 1  # the resumed sentence isn't duplicated in the transcript
+    ctx.close()
+
+
+def test_elevenlabs_failure_falls_back_to_browser_voice(quiet_browser, base_url):
+    ctx, page, vendors = _stream_page(quiet_browser, base_url)
+    vendors.el_fail = "Invalid API key"
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(page.locator("#banner")).to_contain_text("Natural voice unavailable (Invalid API key)")
+    page.wait_for_function("() => window.__spoken.length >= 1")
+    ctx.close()
+
+
+def test_vad_fires_on_sustained_voice_not_echo_or_short_noise(page):
+    result = page.evaluate(
+        """async () => {
+          const { VoiceActivityDetector } = await import('/js/vad.js');
+          let amp = 0, playing = false, fired = 0, t = 0;
+          const analyser = { fftSize: 64, getFloatTimeDomainData(a) { for (let i = 0; i < a.length; i++) a[i] = (i % 2 ? 1 : -1) * amp; } };
+          const v = new VoiceActivityDetector({ getAnalyser: () => analyser, isAgentPlaying: () => playing, onSpeech: () => fired++, now: () => t });
+          const run = (ms, a, p) => { amp = a; playing = p; for (let i = 0; i < ms / 20; i++) { t += 20; v._tick(); } return fired; };
+          return [
+            run(500, 0.3, false),  // user talking while the agent is silent: not a barge-in
+            run(1000, 0.04, true), // residual echo of the agent's voice
+            run(100, 0.3, true),   // short noise
+            run(200, 0.01, true),
+            run(300, 0.3, true),   // sustained voice over the agent
+            run(500, 0.3, true),   // same utterance: fires once
+          ];
+        }"""
+    )
+    assert result == [0, 0, 0, 0, 1, 1]

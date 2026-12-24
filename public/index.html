@@ -125,7 +125,7 @@
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">
-    <form method="dialog" class="w-[26rem] max-w-[90vw] space-y-4 p-6">
+    <form method="dialog" class="max-h-[90vh] w-[26rem] max-w-[90vw] space-y-4 overflow-y-auto p-6">
       <h2 id="settings-title" class="text-base font-semibold">AI settings</h2>
       <p class="text-sm text-slate-600">Use your own API key. It is saved only in this browser and sent with each request to this app's server, which passes it to the provider for that request. The server never stores or logs it.</p>
       <div>
@@ -144,14 +144,35 @@
       <div>
         <label for="set-voice" class="block text-sm font-medium text-slate-800">Agent voice</label>
         <select id="set-voice" aria-describedby="set-voice-help" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
-        <p id="set-voice-help" class="mt-1 text-xs text-slate-600">OpenAI voices sound natural and need an OpenAI key. Without one, the free browser voice is used.</p>
+        <p id="set-voice-help" class="mt-1 text-xs text-slate-600">ElevenLabs voices stream fastest and need an ElevenLabs key below. OpenAI voices need an OpenAI key. Otherwise the free browser voice is used.</p>
       </div>
+      <fieldset class="space-y-3 rounded-xl border border-slate-200 p-3">
+        <legend class="px-1 text-sm font-medium text-slate-800">Streaming speech <span class="font-normal text-slate-500">(optional, lowest latency)</span></legend>
+        <p class="text-xs text-slate-600">These keys stay in this browser and go directly to Deepgram and ElevenLabs, not through this app's server.</p>
+        <div>
+          <label for="set-stt" class="block text-sm font-medium text-slate-800">Speech recognition</label>
+          <select id="set-stt" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="browser">Browser (free, Chrome/Edge only)</option>
+            <option value="deepgram">Deepgram Nova-3 (streaming, needs key)</option>
+          </select>
+        </div>
+        <div>
+          <label for="set-dg-key" class="block text-sm font-medium text-slate-800">Deepgram API key</label>
+          <input id="set-dg-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+          <a href="https://console.deepgram.com/" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline">Get a Deepgram key</a>
+        </div>
+        <div>
+          <label for="set-el-key" class="block text-sm font-medium text-slate-800">ElevenLabs API key</label>
+          <input id="set-el-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+          <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline">Get an ElevenLabs key</a>
+        </div>
+      </fieldset>
       <label class="flex items-center gap-2 text-sm text-slate-700">
         <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400" />
         Remember on this device (otherwise cleared when the tab closes)
       </label>
       <div class="flex items-center justify-between pt-2">
-        <button value="clear" formnovalidate id="set-clear" class="rounded-full px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Remove key</button>
+        <button value="clear" formnovalidate id="set-clear" class="rounded-full px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Remove keys</button>
         <div class="flex gap-2">
           <button value="cancel" formnovalidate class="rounded-full px-4 py-2 text-sm hover:bg-slate-100">Cancel</button>
           <button value="save" class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">Save</button>

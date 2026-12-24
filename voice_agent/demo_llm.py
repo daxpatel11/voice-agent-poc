@@ -87,7 +87,7 @@ def _common_guards(last_user: str, current_question: str) -> list[LLMEvent] | No
 def _cart_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[LLMEvent]:
     users = [m["content"] for m in messages if m["role"] == "user"]
     last_user = users[-1] if users else ""
-    step = sum(1 for m in messages if m["role"] == "assistant" and m.get("content") and not m["content"].startswith(DEFLECT))
+    step = sum(1 for m in messages if _said(m) and not m["content"].startswith(DEFLECT))
     tool = _last_tool(messages)
     if tool:
         name, _args, result = tool
@@ -147,7 +147,7 @@ def _order_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list
     users = [m["content"] for m in messages if m["role"] == "user"]
     last_user = (users[-1] if users else "").strip()
     low = last_user.lower()
-    asked = next((m["content"] for m in reversed(messages) if m["role"] == "assistant" and m.get("content")), "")
+    asked = next((m["content"] for m in reversed(messages) if _said(m)), "")
     name = _customer_name(users)
     cart = (facts.get("cart") or {}).get("items") or []
 
@@ -245,6 +245,11 @@ def _customer_name(users: list[str]) -> str:
     if users and re.fullmatch(r"[A-Za-z'-]{2,20}[.!]?", users[0].strip()):
         return users[0].strip().rstrip(".!").capitalize()
     return "there"
+
+
+def _said(m: dict[str, Any]) -> bool:
+    """A completed assistant reply from an earlier turn (not this turn's hold phrase before a tool call)."""
+    return m["role"] == "assistant" and bool(m.get("content")) and not m.get("tool_calls")
 
 
 def _last_question(text: str) -> str:

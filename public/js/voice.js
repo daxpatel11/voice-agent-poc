@@ -1,11 +1,17 @@
 // VoiceSession: the browser-side call loop.
 //   mic -> STT (partials, end-of-speech) -> POST turn -> streamed sentences -> TTS queue
-//   barge-in: user speech while the agent talks cancels TTS immediately.
+//   barge-in: user speech while the agent talks cancels TTS immediately. With echo-cancelled audio
+//   (OpenAI/ElevenLabs voices) a local voice-activity detector stops playback ~200 ms into the user's speech;
+//   if no words follow it was a cough/noise and the agent resumes. Real interruptions are recorded in the
+//   history as "[interrupted by user at mm:ss]" so the LLM knows what was heard.
 // The browser owns the transcript (history) and the signed call-state token; the server keeps nothing.
 
 import { streamTurn, ApiError } from "./api.js";
+import { VoiceActivityDetector } from "./vad.js";
 
-const END_OF_SPEECH_MS = 900;     // silence after a final result before we send the turn
+const END_OF_SPEECH_MS = 600;     // browser STT: silence after a final result before we send the turn
+const STT_EOT_FALLBACK_MS = 1500; // streaming STT decides end of turn; this only covers a missed signal
+const FALSE_BARGE_MS = 1500;      // VAD stopped the agent but no words followed: resume speaking
 const STALE_PARTIAL_MS = 2200;    // partial with no final for this long is treated as final
 const PREV_TURN_WAIT_MS = 4000;   // wait for the previous stream (to get its state token) before sending
 
@@ -26,7 +32,15 @@ export class VoiceSession {
 
     stt.onPartial = (t) => this._onPartial(t);
     stt.onFinal = (t) => this._onFinal(t);
+    stt.onEndOfTurn = () => this._onEndOfTurn();
     stt.onError = (code) => this.ui.onError(code === "not-allowed" ? "Microphone access was blocked. You can type instead." : `Speech recognition error: ${code}`);
+    this.vad = tts.echoCancelled
+      ? new VoiceActivityDetector({
+          getAnalyser: () => orb.analyser,
+          isAgentPlaying: () => Boolean(this._speakingNow?.started) && this.tts.echoCancelled,
+          onSpeech: () => this._onVadSpeech(),
+        })
+      : null;
   }
 
   reset() {
@@ -48,9 +62,13 @@ export class VoiceSession {
     this._abort = null;
     this._streamDone = true;
     this._interrupted = false;
+    this._interruptAt = null;
     this._spokenThisTurn = [];
     this._pendingReply = null;
     this._segEcho = null; // echo classification of the current recognition segment
+    this._held = null;    // agent audio paused by the VAD, pending confirmation that the user is talking
+    this._holdTimer = null;
+    this._interruptAt = null;
     // Per-turn pipeline timings (performance.now() ms). See ui.onTurnMetrics.
     this._uttStartAt = null;   // first partial/final of the user's utterance (ASR streaming starts)
     this._lastFinalAt = null;  // last final ASR result (≈ user stopped speaking)
@@ -72,7 +90,9 @@ export class VoiceSession {
     if (withMic && this.stt.supported) {
       this.stt.setLocale(this.locale);
       this.stt.start();
+      this.vad?.start();
     }
+    this.tts.warm?.();
     await this._sendTurn("");
   }
 
@@ -80,6 +100,7 @@ export class VoiceSession {
     if (!this.active || this.paused) return;
     this.paused = true;
     this.stt.stop();
+    this.vad?.stop();
     this._stopSpeaking();
     this._clearEos();
     this._setStatus("paused");
@@ -91,6 +112,7 @@ export class VoiceSession {
     if (this.stt.supported) {
       this.stt.setLocale(this.locale);
       this.stt.start();
+      this.vad?.start();
     }
     this._setStatus(this._streamDone ? "listening" : "thinking");
   }
@@ -99,7 +121,9 @@ export class VoiceSession {
     if (this.ended) return;
     this.ended = true;
     this.stt.stop();
+    this.vad?.stop();
     this._stopSpeaking();
+    this.tts.close?.();
     this._clearEos();
     this._abort?.abort();
     this._setStatus("idle");
@@ -122,7 +146,10 @@ export class VoiceSession {
     // (who often repeats words from the question, e.g. "done", "one-time payment").
     const words = norm(text);
     if (!words.length) return true;
-    const matches = words.filter((w) => this._recentAgentWords.has(w)).length / words.length >= 0.6;
+    const ratio = words.filter((w) => this._recentAgentWords.has(w)).length / words.length;
+    // With echo cancellation on both sides, short replies that repeat the agent's words ("pepperoni") are the user.
+    const cancelled = this.stt.echoCancelled && this.tts.echoCancelled;
+    const matches = cancelled ? words.length >= 4 && ratio >= 0.8 : ratio >= 0.6;
     if (this._segEcho === null) this._segEcho = this._agentAudible() && matches;
     else if (this._segEcho) this._segEcho = matches;
     return this._segEcho;
@@ -155,13 +182,24 @@ export class VoiceSession {
     this._utterance = (this._utterance + " " + text).trim();
     this.ui.onUserPartial(this._utterance);
     clearTimeout(this._eosTimer);
-    this._eosTimer = setTimeout(() => {
-      const said = this._utterance;
-      const asr = { speechStart: this._uttStartAt, asrFinal: this._lastFinalAt, endpoint: now() };
-      this._utterance = "";
-      this._uttStartAt = this._lastFinalAt = null;
-      if (said) this._sendTurn(said, asr);
-    }, END_OF_SPEECH_MS);
+    this._eosTimer = setTimeout(() => this._endpoint(), this.stt.endpointing ? STT_EOT_FALLBACK_MS : END_OF_SPEECH_MS);
+  }
+
+  /** The STT service says the user finished their turn (Deepgram speech_final / UtteranceEnd). */
+  _onEndOfTurn() {
+    if (this.paused || this.ended) return;
+    if (!this._utterance && this._partial) this._onFinal(this._partial); // UtteranceEnd without a final
+    if (this._utterance) this._endpoint();
+  }
+
+  _endpoint() {
+    this._clearEos();
+    const said = this._utterance;
+    const asr = { speechStart: this._uttStartAt, asrFinal: this._lastFinalAt, endpoint: now() };
+    this._utterance = "";
+    this._partial = "";
+    this._uttStartAt = this._lastFinalAt = null;
+    if (said) this._sendTurn(said, asr);
   }
 
   _clearEos() {
@@ -170,13 +208,35 @@ export class VoiceSession {
   }
 
   _bargeIn() {
-    if (!this._agentAudible()) return;
-    if (this._timing && !this._timing.interruptedAt) this._timing.interruptedAt = now();
+    if (!this._agentAudible() && !this._held) return;
+    const held = this._held;
+    if (this._timing && !this._timing.interruptedAt) this._timing.interruptedAt = held?.t ?? now();
     this._interrupted = true;
+    this._interruptAt = held?.at ?? this.ui.callTime?.() ?? null;
     this._stopSpeaking();
-    this.ui.onBargeIn?.();
+    this.ui.onBargeIn?.({ at: this._interruptAt, heard: this._spokenThisTurn.join(" ") });
     this._finishTurnIfIdle(); // commit what was heard before the next user turn is recorded
     this._setStatus("listening");
+  }
+
+  /** The VAD heard sustained voice over the agent: stop playback now, confirm once words arrive. */
+  _onVadSpeech() {
+    if (this.paused || this.ended || this._held || !this._speakingNow) return;
+    this._held = { items: [this._speakingNow, ...this._queue], t: now(), at: this.ui.callTime?.() ?? null };
+    this._queue = [];
+    this._speakingNow = null;
+    this.tts.cancel();
+    this._holdTimer = setTimeout(() => this._resumeHeld(), FALSE_BARGE_MS);
+    this._setStatus("listening");
+  }
+
+  _resumeHeld() {
+    const held = this._held;
+    this._held = null;
+    if (!held || this.paused || this.ended) return;
+    this._queue = [...held.items, ...this._queue];
+    this.ui.onFalseInterruption?.();
+    this._pump();
   }
 
   // ---- Turns ----------------------------------------------------------------
@@ -191,12 +251,14 @@ export class VoiceSession {
     }
     if (seq !== this._turnSeq || this.ended) return; // superseded by a newer utterance
 
-    this._timing = { seq, userText, ...asr, request: now(), tools: [] };
+    this._timing = { seq, userText, ...asr, request: now(), tools: [], stt: this.stt.label, tts: this.tts.label };
+    this.tts.warm?.();
     if (userText) {
       this.ui.onUserFinal(userText);
       this.history.push({ role: "user", content: userText });
     }
     this._interrupted = false;
+    this._interruptAt = null;
     this._spokenThisTurn = [];
     this._recentAgentWords = new Set();
     this._streamDone = false;
@@ -240,6 +302,10 @@ export class VoiceSession {
           if (!this._interrupted) this._showSentence(seq, ev);
           return;
         }
+        if (this._held) {
+          this._held.items.push({ seq, ...ev });
+          return;
+        }
         this._queue.push({ seq, ...ev });
         this.tts.prefetch?.(ev.text, ev.locale);
         this._pump();
@@ -280,13 +346,18 @@ export class VoiceSession {
     if (this._speakingNow || !this._queue.length || this.paused) return;
     const item = this._queue.shift();
     this._speakingNow = item;
+    if (this._queue[0]) this.tts.prefetch?.(this._queue[0].text, this._queue[0].locale);
     norm(item.text).forEach((w) => this._recentAgentWords.add(w));
     this._setStatus("speaking");
     const t = this._timing?.seq === item.seq ? this._timing : null;
     await this.tts.speak(item.text, item.locale, {
       onStart: () => {
         if (t) t.firstAudio ??= now();
-        this._showSentence(item.seq, item);
+        item.started = true;
+        if (!item.shown) {
+          item.shown = true; // a sentence resumed after a false interruption isn't shown twice
+          this._showSentence(item.seq, item);
+        }
       },
       onBoundary: () => this.orb.bumpSpeaker(),
     });
@@ -297,13 +368,15 @@ export class VoiceSession {
   }
 
   _stopSpeaking() {
+    clearTimeout(this._holdTimer);
+    this._held = null;
     this._queue = [];
     this._speakingNow = null;
     this.tts.cancel();
   }
 
   _finishTurnIfIdle() {
-    if (!this._streamDone || this._agentAudible()) return;
+    if (!this._streamDone || this._agentAudible() || this._held) return;
     if (this._timing) {
       this._timing.done ??= now();
       this.ui.onTurnMetrics?.(this._timing);
@@ -311,8 +384,11 @@ export class VoiceSession {
     }
     if (this._pendingReply !== null || this._spokenThisTurn.length) {
       // History records what the user actually heard (barge-in truncates it).
-      const heard = this._interrupted ? this._spokenThisTurn.join(" ") + " …" : this._pendingReply || this._spokenThisTurn.join(" ");
-      if (heard.trim() && heard.trim() !== "…") this.history.push({ role: "assistant", content: heard.trim() });
+      const spoken = this._spokenThisTurn.join(" ").trim();
+      const heard = this._interrupted
+        ? spoken && `${spoken} … [interrupted by user${this._interruptAt ? ` at ${this._interruptAt}` : ""}]`
+        : this._pendingReply || spoken;
+      if (heard?.trim()) this.history.push({ role: "assistant", content: heard.trim() });
       this._pendingReply = null;
       this._spokenThisTurn = [];
     }

@@ -41,7 +41,7 @@ export function analyzeTurn(t) {
 
   const audioStop = t.interruptedAt ?? t.audioEnd;
   if (t.firstAudio != null && audioStop != null) {
-    segs.tts.push({ cls: "seg-tts", label: t.interruptedAt ? "TTS (interrupted)" : "TTS", from: rel(t.firstAudio), to: rel(audioStop), tip: "Speaking, sentence by sentence as they stream in" });
+    segs.tts.push({ cls: "seg-tts", label: t.interruptedAt ? "TTS (interrupted by user)" : "TTS", from: rel(t.firstAudio), to: rel(audioStop), tip: "Speaking, sentence by sentence as they stream in" });
   }
 
   const firstAudio = t.firstAudio != null ? t.firstAudio - heardFrom : null;
@@ -130,9 +130,9 @@ export class PipelineView {
         </p>
       </div>
       <div aria-hidden="true" class="mt-2 space-y-1">
-        ${lane("Mic · ASR", a.segs.asr)}
+        ${lane(`Mic · ASR${t.stt ? ` · ${esc(t.stt)}` : ""}`, a.segs.asr)}
         ${lane("LLM · tools", a.segs.llm)}
-        ${lane("TTS", a.segs.tts)}
+        ${lane(`TTS${t.tts ? ` · ${esc(t.tts)}` : ""}`, a.segs.tts)}
         <div class="pipe-axis"><span>0</span><span>${fmt(a.total / 2)}</span><span>${fmt(a.total)}</span></div>
       </div>
       <p class="mt-2 flex flex-wrap gap-1.5 text-xs">

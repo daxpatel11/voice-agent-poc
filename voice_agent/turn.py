@@ -26,6 +26,20 @@ MAX_USER_TEXT_CHARS = 500
 MAX_TOOL_ROUNDS = 4
 MAX_TURNS_PER_CALL = 60
 
+# Spoken while a tool runs and the LLM's next round is pending, so the caller doesn't hear dead air.
+# Only used when the model called a tool before saying anything this turn.
+HOLD_PHRASES = {
+    "search_products": "Let me check.",
+    "get_recommendations": "Let me check.",
+    "get_cart": "Let me look that up.",
+    "get_offer": "Let me look that up.",
+    "get_payment_due": "Let me look that up.",
+    "add_item_to_cart": "Got it.",
+    "modify_cart": "Got it.",
+    "place_order": "One moment.",
+    "book_slot": "One moment.",
+}
+
 CANNED = {
     "opt_out": {
         "en": "I'm sorry for the trouble. You won't receive any more calls about this. Have a good day.",
@@ -175,6 +189,13 @@ async def run_turn(
                     reply_parts.append(round_text.strip())
                 if not calls:
                     break
+                hold = HOLD_PHRASES.get(calls[0].name) if user_text and first_sentence_ms is None else None
+                if hold:
+                    first_sentence_ms = (time.perf_counter() - t0) * 1000
+                    spans.append({"kind": "guard", "name": f"hold phrase while {calls[0].name} runs", "start_ms": ms(), "end_ms": ms()})
+                    reply_parts.append(hold)
+                    round_text = hold
+                    yield _sentence_event(hold, state, agent)
                 messages.append(
                     {
                         "role": "assistant",

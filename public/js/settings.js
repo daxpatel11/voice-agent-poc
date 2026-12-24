@@ -20,7 +20,46 @@ export function saveLlmSettings(settings, remember) {
 export function clearLlmSettings() {
   sessionStorage.removeItem(KEY);
   localStorage.removeItem(KEY);
+  sessionStorage.removeItem(SPEECH_KEY);
+  localStorage.removeItem(SPEECH_KEY);
 }
+
+// Streaming speech keys (Deepgram STT, ElevenLabs TTS). Same storage rules as the LLM key; these keys are
+// only ever sent from the browser directly to the vendor.
+const SPEECH_KEY = "speechSettings";
+
+export function loadSpeechSettings() {
+  const raw = sessionStorage.getItem(SPEECH_KEY) || localStorage.getItem(SPEECH_KEY);
+  try {
+    return { stt: "browser", deepgramKey: "", elevenKey: "", ...(raw ? JSON.parse(raw) : {}) };
+  } catch {
+    return { stt: "browser", deepgramKey: "", elevenKey: "" };
+  }
+}
+
+export function saveSpeechSettings(settings, remember) {
+  sessionStorage.removeItem(SPEECH_KEY);
+  localStorage.removeItem(SPEECH_KEY);
+  (remember ? localStorage : sessionStorage).setItem(SPEECH_KEY, JSON.stringify(settings));
+}
+
+/** "deepgram" only when chosen and a key is present. */
+export function effectiveStt(settings = loadSpeechSettings()) {
+  return settings.stt === "deepgram" && settings.deepgramKey ? "deepgram" : "browser";
+}
+
+// ElevenLabs premade voices (available on every plan). The settings dialog replaces this with the
+// account's own voice list when the key allows it.
+export const ELEVEN_VOICES = [
+  { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica", desc: "expressive, conversational" },
+  { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", desc: "soft, reassuring" },
+  { id: "FGY2WhTYpPnrIDTdsKH5", name: "Laura", desc: "upbeat" },
+  { id: "XrExE9yKIg1WjnnlVkGX", name: "Matilda", desc: "friendly, warm" },
+  { id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice", desc: "confident, British" },
+  { id: "nPczCjzI2devNBz1zQrb", name: "Brian", desc: "deep, male" },
+  { id: "iP95p4xoKVk53GoZ742B", name: "Chris", desc: "casual, male" },
+];
+export const DEFAULT_ELEVEN_VOICE = `el:${ELEVEN_VOICES[0].id}`;
 
 export function isRemembered() {
   return localStorage.getItem(KEY) !== null;
@@ -36,7 +75,7 @@ export function llmHeaders(settings = loadLlmSettings()) {
   return h;
 }
 
-// Voice preference (not secret): "browser" or an OpenAI voice id. Default: a natural OpenAI voice when possible.
+// Voice preference (not secret): "browser", an OpenAI voice id, or "el:<ElevenLabs voice id>". Default: a natural OpenAI voice when possible.
 const VOICE_KEY = "ttsVoice";
 export const DEFAULT_VOICE = "nova";
 

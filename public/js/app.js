@@ -1,6 +1,7 @@
 import { getJSON } from "./api.js";
 import {
   clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,
+  loadSpeechSettings, saveSpeechSettings, effectiveStt, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE,
 } from "./settings.js";
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
@@ -18,6 +19,7 @@ const els = {
   settingsBtn: $("settings-btn"), settingsLabel: $("settings-label"), settingsDialog: $("settings-dialog"),
   setProvider: $("set-provider"), setKey: $("set-key"), setModel: $("set-model"), setRemember: $("set-remember"),
   setVoice: $("set-voice"), setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
+  setStt: $("set-stt"), setDgKey: $("set-dg-key"), setElKey: $("set-el-key"),
 };
 
 const ICONS = {
@@ -214,8 +216,11 @@ const ui = {
   onTurnMetrics(timing) {
     pipeline.add(timing);
   },
-  onBargeIn() {
-    systemLine("(interrupted)", "guard");
+  callTime() {
+    return els.timer.textContent;
+  },
+  onBargeIn({ at } = {}) {
+    systemLine(`✋ Interrupted by user${at ? ` at ${at}` : ""}`, "guard");
   },
   onError(message) {
     setBanner(message);
@@ -255,7 +260,43 @@ function hasUsableLlm() {
 
 function effectiveVoice() {
   const v = loadVoice();
+  if (v.startsWith("el:")) return loadSpeechSettings().elevenKey ? v : "browser";
   return v !== "browser" && openAiVoiceAvailable(config.server_tts_available) ? v : "browser";
+}
+
+let elevenVoices = ELEVEN_VOICES;
+
+/** The account's ElevenLabs voices (premade + cloned), if the key allows listing them; else the premade list. */
+async function loadElevenVoices(key) {
+  if (!key) return;
+  try {
+    const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key } });
+    if (!res.ok) return;
+    const { voices } = await res.json();
+    if (voices?.length) {
+      elevenVoices = voices.map((v) => ({ id: v.voice_id, name: v.name, desc: [v.labels?.descriptive, v.labels?.accent].filter(Boolean).join(", ") }));
+    }
+  } catch {
+    /* offline or blocked: keep the premade list */
+  }
+}
+
+function voiceLabel(v) {
+  if (v === "browser") return "browser voice";
+  if (v.startsWith("el:")) return `${elevenVoices.find((x) => `el:${x.id}` === v)?.name || "ElevenLabs"} voice`;
+  return `${v[0].toUpperCase() + v.slice(1)} voice`;
+}
+
+function renderVoiceOptions(selected) {
+  const cap = (v) => v[0].toUpperCase() + v.slice(1);
+  const el = elevenVoices.map((v) => `<option value="el:${escapeHtml(v.id)}">${escapeHtml(v.name)}${v.desc ? ` · ${escapeHtml(v.desc)}` : ""}</option>`).join("");
+  const oa = (config.tts_voices || []).map((v) => `<option value="${v}">${cap(v)}${v === "nova" ? " (recommended)" : ""}</option>`).join("");
+  els.setVoice.innerHTML =
+    '<option value="browser">Browser voice (free)</option>' +
+    `<optgroup label="ElevenLabs (streaming, needs key)">${el}</optgroup>` +
+    `<optgroup label="OpenAI (needs OpenAI key)">${oa}</optgroup>`;
+  els.setVoice.value = selected;
+  if (!els.setVoice.value) els.setVoice.value = selected.startsWith("el:") ? DEFAULT_ELEVEN_VOICE : "browser";
 }
 
 function renderSettingsLabel() {
@@ -266,8 +307,8 @@ function renderSettingsLabel() {
   } else {
     els.settingsLabel.textContent = config.server_llm_available ? "AI settings" : "Add API key";
   }
-  const v = effectiveVoice();
-  els.settingsLabel.textContent += v === "browser" ? " · browser voice" : ` · ${v[0].toUpperCase() + v.slice(1)} voice`;
+  els.settingsLabel.textContent += ` · ${voiceLabel(effectiveVoice())}`;
+  if (effectiveStt() === "deepgram") els.settingsLabel.textContent += " · Deepgram";
 }
 
 function syncProviderFields() {
@@ -292,11 +333,22 @@ async function openSettings() {
   els.setKey.value = s?.apiKey || "";
   els.setModel.value = s?.model || "";
   els.setRemember.checked = isRemembered();
-  const cap = (v) => v[0].toUpperCase() + v.slice(1);
-  els.setVoice.innerHTML =
-    '<option value="browser">Browser voice (free)</option>' +
-    (config.tts_voices || []).map((v) => `<option value="${v}">OpenAI · ${cap(v)}${v === "nova" ? " (natural, recommended)" : ""}</option>`).join("");
-  els.setVoice.value = loadVoice();
+  const sp = loadSpeechSettings();
+  els.setStt.value = sp.stt;
+  els.setDgKey.value = sp.deepgramKey;
+  els.setElKey.value = sp.elevenKey;
+  renderVoiceOptions(loadVoice());
+  if (sp.elevenKey) loadElevenVoices(sp.elevenKey).then(() => renderVoiceOptions(els.setVoice.value));
+  // Adding a key is a strong hint: switch to that engine (still changeable before saving).
+  els.setDgKey.oninput = () => {
+    if (els.setDgKey.value.trim()) els.setStt.value = "deepgram";
+  };
+  els.setElKey.onchange = () => {
+    const key = els.setElKey.value.trim();
+    if (!key) return;
+    if (!els.setVoice.value.startsWith("el:")) els.setVoice.value = DEFAULT_ELEVEN_VOICE;
+    loadElevenVoices(key).then(() => renderVoiceOptions(els.setVoice.value));
+  };
   syncProviderFields();
   els.settingsDialog.showModal();
   const result = await new Promise((r) => els.settingsDialog.addEventListener("close", () => r(els.settingsDialog.returnValue), { once: true }));
@@ -308,6 +360,10 @@ async function openSettings() {
       els.setRemember.checked,
     );
     saveVoice(els.setVoice.value);
+    saveSpeechSettings(
+      { stt: els.setStt.value, deepgramKey: els.setDgKey.value.trim(), elevenKey: els.setElKey.value.trim() },
+      els.setRemember.checked,
+    );
     setBanner("");
   } else if (result === "clear") {
     clearLlmSettings();
@@ -323,12 +379,19 @@ async function startCall() {
     return;
   }
   if (!(await ensureAccessCode())) return;
+  const speech = loadSpeechSettings();
   const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale, {
     voice: effectiveVoice(),
     getHeaders: () => ({ ...llmHeaders(), ...(sessionStorage.getItem("demoCode") ? { "X-Demo-Code": sessionStorage.getItem("demoCode") } : {}) }),
     onFallback: (why) => setBanner(`Natural voice unavailable (${why}). Using the browser voice.`),
+    stt: effectiveStt(speech),
+    deepgramKey: speech.deepgramKey,
+    elevenKey: speech.elevenKey,
+    getStream: () => orb.stream,
+    onSttFallback: (why) => setBanner(`Deepgram unavailable (${why}). Using the browser's speech recognition.`),
   });
   session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => llmHeaders() });
+  if (new URLSearchParams(location.search).has("debug")) window.__session = session;
   agentBubbles = new Map();
   pipeline.clear();
   els.log.innerHTML = "";

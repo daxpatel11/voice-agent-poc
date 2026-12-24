@@ -1,7 +1,11 @@
 // SpeechProvider implementations. Swap these for a hosted STT/TTS service later without touching voice.js.
 //
-// STT interface:  start(), stop(), setLocale(locale), onPartial(text), onFinal(text), onError(code), supported
-// TTS interface:  speak(text, locale, {onStart, onBoundary}) -> Promise<"done"|"cancelled">, cancel(), supported
+// STT interface:  start(), stop(), setLocale(locale), onPartial(text), onFinal(text), onError(code), supported, label
+//                 optional: onEndOfTurn() + endpointing=true (the service detects end of turn), echoCancelled
+// TTS interface:  speak(text, locale, {onStart, onBoundary}) -> Promise<"done"|"cancelled">, cancel(), supported, label
+//                 optional: prefetch(text), warm(), close(), echoCancelled (output is removed from the mic signal)
+
+import { DeepgramSTT, ElevenLabsTTS } from "./streaming.js";
 
 const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -16,6 +20,8 @@ export class WebSpeechSTT {
     this._rec = null;
     this._restartTimer = null;
   }
+
+  get label() { return "Browser"; }
 
   start() {
     if (!this.supported) return;
@@ -88,6 +94,8 @@ export class BrowserTTS {
     }
   }
 
+  get label() { return "Browser"; }
+
   _pickVoice(locale) {
     const lang = locale.split("-")[0];
     const byLocale = this._voices.filter((v) => v.lang.replace("_", "-") === locale);
@@ -158,6 +166,9 @@ export class OpenAITTS {
     this._audio = null;
     this._stopAudio = null;
   }
+
+  get label() { return this.failed ? "Browser" : "OpenAI"; }
+  get echoCancelled() { return !this.failed; }
 
   prefetch(text) {
     if (this.failed || this._cache.has(text)) return;
@@ -234,8 +245,25 @@ export class OpenAITTS {
   }
 }
 
-/** voice: "browser" or an OpenAI voice id (only pass one when an OpenAI key is available). */
-export function createSpeechProviders(locale, { voice = "browser", getHeaders, onFallback } = {}) {
-  const tts = voice && voice !== "browser" ? new OpenAITTS({ voice, getHeaders, onFallback }) : new BrowserTTS();
-  return { stt: new WebSpeechSTT({ locale }), tts };
+/**
+ * voice: "browser", an OpenAI voice id (only when an OpenAI key is available) or "el:<ElevenLabs voice id>".
+ * stt:   "browser" or "deepgram" (needs deepgramKey and getStream, the echo-cancelled mic stream).
+ */
+export function createSpeechProviders(
+  locale,
+  { voice = "browser", getHeaders, onFallback, stt = "browser", deepgramKey, elevenKey, getStream, onSttFallback } = {},
+) {
+  let tts;
+  if (voice?.startsWith("el:") && elevenKey) {
+    tts = new ElevenLabsTTS({ apiKey: elevenKey, voiceId: voice.slice(3), fallback: new BrowserTTS(), onFallback });
+  } else if (voice && voice !== "browser" && !voice.startsWith("el:")) {
+    tts = new OpenAITTS({ voice, getHeaders, onFallback });
+  } else {
+    tts = new BrowserTTS();
+  }
+  const sttProvider =
+    stt === "deepgram" && deepgramKey
+      ? new DeepgramSTT({ locale, apiKey: deepgramKey, getStream, fallback: new WebSpeechSTT({ locale }), onFallback: onSttFallback })
+      : new WebSpeechSTT({ locale });
+  return { stt: sttProvider, tts };
 }

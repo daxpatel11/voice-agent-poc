@@ -34,7 +34,10 @@ def build_system_prompt(agent: AgentConfig, state: CallState, notes: list[str] |
         "Ask one question at a time. If the customer makes small talk or a compliment, respond warmly in a few words, "
         "then steer back to the task.\n"
         "- When listing options, name at most three, then ask which one they'd like.\n"
-        "- If the customer's reply is unclear or not a confirmation, gently repeat or clarify the current step.",
+        "- If the customer's reply is unclear or not a confirmation, gently repeat or clarify the current step.\n"
+        "- A previous reply of yours ending in '[interrupted by user at mm:ss]' was cut off there: the customer only heard "
+        "the words before it. Respond to what they said; don't repeat the whole reply, and never say the marker.\n"
+        "- Short holding phrases like 'Let me check.' are spoken automatically while tools run; don't repeat them.",
         f"SCRIPT (follow in order; infer the current step from the conversation so far):\n{steps}",
         f"GUARDRAILS (always override the script):\n{guardrails}",
         (

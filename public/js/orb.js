@@ -40,6 +40,16 @@ export class Orb {
     this._stream = this._ctx = this._analyser = null;
   }
 
+  /** Analyser on the echo-cancelled mic stream (null when no mic). */
+  get analyser() {
+    return this._analyser;
+  }
+
+  /** The echo-cancelled mic stream, shared with streaming speech recognition. */
+  get stream() {
+    return this._stream;
+  }
+
   setMode(mode) {
     this.mode = mode;
     this.el.dataset.mode = mode;

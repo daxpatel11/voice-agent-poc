@@ -126,6 +126,18 @@ The same dialog has an **Agent voice** picker: **Browser voice (free)** or an Op
 
 The key does pass through this app's server on its way to the provider, so only use deployments you trust. Sending it straight from the browser to the provider would skip the server, but it would move the agent logic and tools into the browser.
 
+## Streaming speech (Deepgram + ElevenLabs, low latency)
+
+Open **⚙ AI settings** → *Streaming speech*, paste a Deepgram key (speech-to-text: Nova-3) and an ElevenLabs key (voice: Flash v2.5), then pick an ElevenLabs voice (Jessica is the default). The OpenAI key is still used for the LLM. Keys stay in the browser, which connects straight to each vendor over WebSocket.
+
+- **STT:** Deepgram live streaming with interim results; end of turn comes from `speech_final`/`UtteranceEnd`, with `endpointing=450`.
+- **TTS:** an ElevenLabs WebSocket per sentence, PCM played through Web Audio. The next sentence is prefetched.
+- **Barge-in:** a local VAD on the echo-cancelled mic stops the agent within about 200 ms. If no words follow within 1.5 s, it was a false interruption and the agent resumes.
+- **Interruptions are recorded:** the transcript shows `✋ Interrupted by user at mm:ss`, and the agent's turn in history becomes `<what was actually spoken> … [interrupted by user at mm:ss]`, so the LLM knows where it was cut off.
+- **Hold phrases:** "Let me check." / "One moment." are spoken while a tool runs.
+- **Fallbacks:** if Deepgram fails, the app uses browser speech recognition; if ElevenLabs fails, it uses the browser voice. A banner says so.
+- **Shared demos:** browser-held vendor keys suit a personal POC only. For a shared demo, mint short-lived tokens on the server.
+
 ## Add an agent
 
 Add a file `voice_agent/agents/<name>.yaml` (copy `cart_recovery.yaml` or `order_assistant.yaml`). It defines the persona, goal, ordered `steps`, allowed `tools`, `guardrails`, `languages` and `sample_transcript`. It shows up in the left panel automatically.
