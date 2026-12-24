@@ -61,3 +61,17 @@ async def test_http_error_raises_llm_error():
 def test_missing_key_fails_fast():
     with pytest.raises(LLMError):
         OpenAICompatibleProvider(base_url="https://x", api_key="", model="m")
+
+
+async def test_reasoning_models_use_low_effort_for_voice_latency():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    llm = OpenAICompatibleProvider(
+        base_url="https://x", api_key="k", model="openai/gpt-oss-120b", transport=httpx.MockTransport(handler)
+    )
+    [e async for e in llm.stream([{"role": "user", "content": "hi"}], [])]
+    assert seen["body"]["reasoning_effort"] == "low"

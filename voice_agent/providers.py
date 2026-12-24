@@ -24,7 +24,7 @@ PRESETS: dict[str, ProviderPreset] = {
     p.id: p
     for p in [
         ProviderPreset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "https://platform.openai.com/api-keys"),
-        ProviderPreset("groq", "Groq (free tier)", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys"),
+        ProviderPreset("groq", "Groq (free tier)", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys"),
         ProviderPreset(
             "gemini",
             "Google Gemini (free tier)",
