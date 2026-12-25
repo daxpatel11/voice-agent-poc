@@ -169,7 +169,7 @@ def test_full_voice_call_happy_path(page):
     expect(page.locator("#transcript")).to_contain_text("Demo order SC-")
     expect(page.get_by_role("button", name="Start a call with Natalie")).to_have_text("Start again")
     spoken = page.evaluate("window.__spoken.map(s => s.text).join(' ')")
-    assert "open the Sam's Club app" in spoken and "Have a wonderful day" in spoken
+    assert "open the Sam's Club app" in spoken and "Have a great day" in spoken
 
 
 def test_partial_transcript_shown_live(page):

@@ -66,11 +66,11 @@ def test_declining_asks_if_anything_else_before_ending(client):
     c = Conversation(client)
     c.say()
     c.say("Sure")
-    assert "anything else I can help you with" in c.say("No")
+    assert "nything else I can help you with" in c.say("No")
     assert not c.state["ended"]
     reply = c.say("No, that's all")
     assert c.state["ended"] and c.state["end_reason"] == "not_now"
-    assert "Have a wonderful day" in reply
+    assert "Have a great day" in reply
 
 
 @pytest.mark.parametrize("answer", ["No. I will do it myself.", "I know how to order it, I'll do it after this call"])
@@ -81,13 +81,14 @@ def test_doing_it_themselves_closes_warmly_without_pushing(client, answer):
     c.say("Yes, tell me")
     c.say("Yes")  # agreed to order; Natalie asks them to open the app
     reply = c.say(answer)
-    assert "waiting in your cart" in reply and "anything else I can help you with" in reply
+    assert "I trust you've got this" in reply and "lock in that offer" in reply
+    assert "nything else I can help you with" in reply
     assert "cart icon" not in reply and not c.state["ended"]
     assert "What else" in c.say("Yes, one more thing")  # they still need something: don't hang up
     assert not c.state["ended"]
     reply = c.say("Nope, I'm good")
     assert c.state["ended"] and c.state["end_reason"] == "self_serve"
-    assert "next shopping trip" in reply
+    assert "feel free to call us back" in reply
     assert c.state["orders"] == []
 
 

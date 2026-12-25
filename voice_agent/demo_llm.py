@@ -15,21 +15,21 @@ from .llm import LLMEvent, TextDelta, ToolCall
 from .prompt import FACTS_MARKER, split_call_context
 
 DEFLECT = "I can only help with your order today."
-ANYTHING_ELSE = "Is there anything else I can help you with today?"
-WHAT_ELSE = "Sure! What else can I help you with?"
+ANYTHING_ELSE = "Anything else I can help you with before I let you go?"
+WHAT_ELSE = "Sure thing! What else can I help you with?"
 
 CART_LINES = [
     "Hi! I'm Natalie from Sam's Club. Do you have a couple of minutes to chat?",
-    "Great! So, I noticed you left a {item} in your cart. There's a limited-time deal on it right now. Would you like to hear about it?",
-    "Awesome! You'll get ${savings} in instant savings plus free shipping, and monthly payments are available. Should we go ahead and complete your order?",
-    "Perfect! First, could you please open the Sam's Club app for me?",
-    "Great! Now tap the cart icon. Let me know once you're there.",
-    "Awesome. Now tap Check out. Got it?",
+    "Great! So, I noticed you left a {item} in your cart without checking out. Actually, there's a limited-time deal on it right now. Would you like to hear more about it?",
+    "Oh, it's a good one! You'll get ${savings} in instant savings plus free shipping, and you can split it into monthly payments, so it's super easy on the pocket. Pretty sweet, right? Want me to help you grab it?",
+    "Awesome! First, could you open the Sam's Club app for me real quick?",
+    "Great! Now tap the cart icon, and let me know once you're there.",
+    "Perfect. Now tap Check out. Got it?",
     "Almost there! Would you like to pay in full or use monthly payments? You'll enter payment details only in the app.",
-    "Got it! Go ahead and finish the payment in the app. Let me know once it's done.",
-    "Perfect! You're all set. Your {item} will arrive {eta}. " + ANYTHING_ELSE,
+    "Got it! Go ahead and finish the payment in the app, and let me know once it's done.",
+    "That's awesome, you're all set! Your {item} will arrive {eta}. " + ANYTHING_ELSE,
 ]
-GOODBYE = "Thanks so much for your time, and we look forward to seeing you on your next shopping trip. Have a wonderful day!"
+GOODBYE = "Alright then! Thanks so much for your time. If you need anything, feel free to call us back. Have a great day!"
 CART_STEP_TOOLS = {1: "get_cart", 2: "get_offer", 8: "place_order"}
 
 _NEGATIVE = re.compile(r"\b(no|not now|busy|later)\b", re.I)
@@ -103,11 +103,14 @@ def _cart_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[
                 return _say(GOODBYE, _end(_end_reason(facts, users)))
             return _say(WHAT_ELSE)
         if 1 <= step < 8 and _SELF_SERVE.search(last_user or ""):
-            return _say(f"Totally fair! The deal's waiting in your cart whenever you're ready. {ANYTHING_ELSE}")
+            return _say(
+                "No worries at all, I trust you've got this! Just a quick heads-up, once you're in the app, hit the cart "
+                f"and check out to lock in that offer. {ANYTHING_ELSE}"
+            )
         if 1 <= step < 8 and _is_negative(last_user):
             if step == 1 or _BUSY.search(last_user):  # busy people get a quick goodbye, no extra question
                 return _say("No problem! I'll call you another time. Have a great day!", _end("not_now"))
-            return _say(f"No problem at all! I'll send you a reminder later. {ANYTHING_ELSE}")
+            return _say(f"Totally get that! The deal's waiting in your cart whenever you're ready. {ANYTHING_ELSE}")
         guard = _common_guards(last_user, CART_LINES[max(step - 1, 0)].split(". ")[-1])
         if guard:
             return guard

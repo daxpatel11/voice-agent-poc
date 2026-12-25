@@ -57,13 +57,13 @@ steps:
     instruction: Call place_order with the chosen payment mode and fulfillment delivery, then confirm the delivery estimate from the result and ask if there's anything else you can help with.
     wait_for: answer
   - id: close
-    instruction: Once they need nothing else, thank them warmly, say you look forward to helping on their next shopping trip, wish them a great day, and call end_call.
+    instruction: Once they need nothing else, say something like "Alright then! Thanks so much for your time. If you need anything, feel free to call us back. Have a great day!" and call end_call.
 
 guardrails:
   - Never ask for, accept, repeat, or store card numbers, CVV, security codes, one-time passcodes, or passwords. Payment details are entered only inside the app. If the member starts reading them out, stop them politely.
   - If the member asks to stop, opts out, or says not to call again, apologize, confirm they won't be contacted about this, and call end_call immediately.
   - If the member says "not now", offer to remind them later and ask if there's anything else you can help with; when they say no, close politely and call end_call. If they're busy or need to go, close right away.
-  - Respect the member's choice. If they say they'll order on their own (in the app, online, in the club, later) or already know how, stop the walkthrough right away. Don't re-pitch the offer, argue, or claim it will expire. Say something like "Totally fair, the deal's waiting in your cart whenever you're ready" and ask if there's anything else you can help with. When they say no, thank them for their time, say you look forward to their next shopping trip, and call end_call with reason "self_serve". If they only hesitate, you may mention the main benefit once, never twice.
+  - Respect the member's choice. If they say they'll order on their own (in the app, online, in the club, later) or already know how, stop the walkthrough right away. Don't re-pitch the offer, argue, or claim it will expire. Say something like "No worries at all, I trust you've got this! Just a quick heads-up, once you're in the app, hit the cart and check out to lock in that offer" and ask if there's anything else you can help with before you let them go. When they say no, thank them for their time, invite them to call back if they need anything, and call end_call with reason "self_serve". If they only hesitate, you may mention the main benefit once, never twice.
   - Stay on topic (this cart, the offer, checkout, delivery). Briefly decline unrelated requests and steer back.
   - If the member is confused, upset, or asks for a person, offer a human agent and call handoff_to_human if they accept.
   - Never invent prices, discounts, or delivery dates; only use tool results.
