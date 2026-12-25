@@ -647,6 +647,40 @@ def test_vad_fires_on_sustained_voice_not_echo_or_short_noise(page):
     assert result == [0, 0, 0, 0, 1, 1]
 
 
+def test_vad_ignores_fan_and_claps_but_hears_voice_quickly(page):
+    result = page.evaluate(
+        """async () => {
+          const { VoiceActivityDetector } = await import('/js/vad.js');
+          const SR = 48000, N = 2048;
+          let src = () => 0, t = 0, fired = 0, firedAt = null, n0 = 0;
+          let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+          const fan = () => rnd() * 0.06;                                  // steady broadband noise, rms ~0.035
+          const voice = (i) => {                                            // 140 Hz voice, harmonics, 4 Hz syllables
+            const ts = i / SR, env = 0.35 + 0.65 * Math.abs(Math.sin(2 * Math.PI * 4 * ts));
+            let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * 140 * h * ts) / h;
+            return 0.12 * env * v + fan();
+          };
+          const analyser = { fftSize: N, context: { sampleRate: SR },
+            getFloatTimeDomainData(a) { for (let i = 0; i < N; i++) a[i] = src(n0 + i); } };
+          const v = new VoiceActivityDetector({ getAnalyser: () => analyser, isAgentPlaying: () => true,
+            onSpeech: () => { fired++; firedAt ??= t; }, now: () => t });
+          let cpu = 0, frames = 0;
+          const run = (ms, f) => { src = f; for (let i = 0; i < ms / 20; i++) { t += 20; n0 += SR / 50;
+            const c = performance.now(); v._tick(); cpu += performance.now() - c; frames++; } return fired; };
+          run(300, () => 0.004 * rnd());               // quiet room, echo learning
+          const fanOnly = run(3000, fan);              // fan switches on and keeps running
+          const clap = run(120, () => rnd() * 0.6) + run(300, fan); // a clap / door bang
+          const start = t;
+          const spoke = run(600, voice);               // user talks over the agent, fan still on
+          return { fanOnly, clap, spoke, latency: firedAt - start, cpuMs: cpu / frames };
+        }"""
+    )
+    assert result["fanOnly"] == 0 and result["clap"] == 0
+    assert result["spoke"] == 1
+    assert result["latency"] <= 240  # same ~200 ms barge-in as before (plus one frame)
+    assert result["cpuMs"] < 1.0
+
+
 def test_deepgram_aura_voice_needs_only_the_deepgram_key(quiet_browser, base_url):
     setup = (
         "localStorage.setItem('speechSettings', JSON.stringify({stt: 'deepgram', deepgramKey: 'dg-test-key', elevenKey: ''}));"

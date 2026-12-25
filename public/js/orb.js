@@ -29,7 +29,7 @@ export class Orb {
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = this._ctx.createMediaStreamSource(this._stream);
     this._analyser = this._ctx.createAnalyser();
-    this._analyser.fftSize = 512;
+    this._analyser.fftSize = 2048; // ~43 ms: long enough for the VAD to see a low-pitched voice repeat
     this._data = new Uint8Array(this._analyser.fftSize);
     src.connect(this._analyser);
     return null;
