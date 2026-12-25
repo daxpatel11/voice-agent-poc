@@ -681,6 +681,47 @@ def test_vad_ignores_fan_and_claps_but_hears_voice_quickly(page):
     assert result["cpuMs"] < 1.0
 
 
+def test_vad_ignores_agents_own_echo_over_a_fan_but_hears_the_user(page):
+    """The agent's echo leaking past the echo canceller is a pitched human voice that gets louder after a quiet
+    onset; judged against the live speaker level it must not interrupt her, while the user still can."""
+    result = page.evaluate(
+        """async () => {
+          const { VoiceActivityDetector } = await import('/js/vad.js');
+          const SR = 48000, N = 2048, HOP = SR / 50;
+          let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+          const tone = (f, ts) => { let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * f * h * ts) / h; return v; };
+          // Natalie: 210 Hz voice, 3 Hz syllables; TTS starts with a soft breath, then full voice at 0.4 s.
+          const natalie = (i) => { const ts = i / SR; const ramp = ts < 0.4 ? 0.1 : 1;
+            return 0.25 * ramp * (0.3 + 0.7 * Math.abs(Math.sin(2 * Math.PI * 3 * ts))) * tone(210, ts); };
+          const user = (i) => { const ts = i / SR; return 0.12 * (0.35 + 0.65 * Math.abs(Math.sin(2 * Math.PI * 4 * ts))) * tone(120, ts); };
+          const delay = Math.round(0.06 * SR);
+          // Imperfect echo canceller: residual ~12% of the output, wobbling 2x, plus a quiet fan.
+          const echo = (i) => (0.08 + 0.08 * Math.abs(Math.sin(i / SR * 1.7))) * natalie(i - delay);
+          const fan = () => rnd() * 0.012;
+          const make = (withRef, userFrom) => {
+            let t = 0, n0 = 0, fired = 0, firedAt = null;
+            const mic = { fftSize: N, context: { sampleRate: SR }, getFloatTimeDomainData(a) {
+              for (let k = 0; k < N; k++) { const i = n0 + k; a[k] = echo(i) + fan() + (i >= userFrom ? user(i) : 0); } } };
+            const spkLevel = () => { let s = 0; for (let k = 0; k < 512; k++) { const x = natalie(n0 + N - 512 + k); s += x * x; } return Math.sqrt(s / 512); };
+            const v = new VoiceActivityDetector({ getAnalyser: () => mic, isAgentPlaying: () => true,
+              getSpeakerLevel: withRef ? spkLevel : null, onSpeech: () => { fired++; firedAt ??= t; }, now: () => t });
+            return (ms) => { for (let k = 0; k < ms / 20; k++) { t += 20; n0 += HOP; v._tick(); } return { fired, firedAt }; };
+          };
+          const never = 1e12, userAt = 6000;
+          return {
+            oldEcho: make(false, never)(6000).fired,       // reproduces the bug: Natalie interrupts herself
+            newEcho: make(true, never)(6000).fired,
+            barge: make(true, userAt / 1000 * SR)(6600),   // user talks over her at 6.0 s
+            userAt,
+          };
+        }"""
+    )
+    assert result["oldEcho"] > 0  # the fixed-level echo estimate is fooled
+    assert result["newEcho"] == 0
+    assert result["barge"]["fired"] == 1
+    assert result["barge"]["firedAt"] - result["userAt"] <= 240
+
+
 def test_deepgram_aura_voice_needs_only_the_deepgram_key(quiet_browser, base_url):
     setup = (
         "localStorage.setItem('speechSettings', JSON.stringify({stt: 'deepgram', deepgramKey: 'dg-test-key', elevenKey: ''}));"

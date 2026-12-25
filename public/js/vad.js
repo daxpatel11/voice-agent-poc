@@ -5,6 +5,10 @@
 // A frame counts as voice only if both hold:
 //   1. Loud enough: above the background-noise floor (the quietest level of the last ~2 s, so steady
 //      sounds such as a fan or AC become "background" within moments) and above the agent's residual echo.
+//      Echo is judged against what the agent is playing *right now* (the speaker level, when the TTS exposes
+//      it): the mic must be ECHO_MARGIN x louder than the learned echo ratio times the speaker level. Natalie's
+//      own voice leaking through the echo canceller is human and pitched, so without this reference her louder
+//      syllables would interrupt her (worse with background noise, which weakens the browser's echo canceller).
 //   2. Voiced: the waveform repeats at a human pitch (60-400 Hz), measured by autocorrelation. Fans, clicks,
 //      claps, typing and door bangs are noise-like or too short, so they don't qualify.
 // Limits: other people talking (or a TV) is still human voice; only speaker identification or headphones fix that.
@@ -18,12 +22,19 @@ const MAX_GAP_FRAMES = 4;     // unvoiced consonants / short dips tolerated insi
 const PITCH_MIN_HZ = 60;
 const PITCH_MAX_HZ = 400;
 const TARGET_RATE = 16000;    // the pitch check downsamples to ~16 kHz to keep CPU low
+const SPK_WINDOW = 15;        // frames (~300 ms) of speaker level kept: covers output latency and room reverb
+const ECHO_MARGIN = 3;        // user voice must be ~10 dB above the predicted echo
+const ERL_INIT = 0.5;         // starting mic/speaker echo ratio (pessimistic); learned within ~1 s of playback
+const MIN_SPK = 0.005;        // below this the agent is effectively silent; nothing to learn
 
 /** Fast local barge-in detector: fires onSpeech after ~200 ms of sustained human voice while the agent is
  * talking. Detects voice, not words (the STT service does the words). */
 export class VoiceActivityDetector {
-  constructor({ getAnalyser, isAgentPlaying, onSpeech, minSpeechMs = 200, now = () => performance.now() }) {
+  constructor({ getAnalyser, isAgentPlaying, onSpeech, getSpeakerLevel = null, minSpeechMs = 200, now = () => performance.now() }) {
     this.getAnalyser = getAnalyser;
+    this.getSpeakerLevel = getSpeakerLevel;
+    this._spk = [];
+    this._erl = ERL_INIT; // echo return ratio (mic level / speaker level); a property of the room, kept for the call
     this.isAgentPlaying = isAgentPlaying;
     this.onSpeech = onSpeech;
     this.minSpeechMs = minSpeechMs;
@@ -89,6 +100,31 @@ export class VoiceActivityDetector {
     return best >= VOICED_CORR;
   }
 
+  /** Loudest speaker output of the last ~300 ms: the echo reaching the mic lags the output and rings on. */
+  get speakerEnvelope() {
+    return this._spk.length ? Math.max(...this._spk) : 0;
+  }
+
+  /** Mic level the agent's own echo can explain. With a speaker reference it follows her loudness frame by frame;
+   * without one (e.g. an <audio> element) it falls back to the level learned at the start of playback. */
+  _echoLimit() {
+    if (!this._hasRef) return this._echo * 2.5;
+    return ECHO_MARGIN * this._erl * this.speakerEnvelope;
+  }
+
+  /** Track the echo ratio: rise quickly toward louder echo (but never toward a likely barge-in), decay slowly. */
+  _learnErl(lvl, floor, notUser) {
+    const spk = this.speakerEnvelope;
+    if (spk < MIN_SPK) return;
+    const ratio = Math.max(0, lvl - floor) / spk;
+    if (ratio > this._erl) {
+      if (notUser) this._erl += (ratio - this._erl) * 0.3;
+    } else {
+      this._erl += (ratio - this._erl) * 0.03;
+    }
+    this._erl = Math.min(Math.max(this._erl, 0.005), 2);
+  }
+
   _tick() {
     const analyser = this.getAnalyser();
     if (!analyser) return;
@@ -104,13 +140,23 @@ export class VoiceActivityDetector {
     }
     this._wasPlaying = playing;
 
+    const spk = this.getSpeakerLevel?.();
+    const hasRef = typeof spk === "number" && Number.isFinite(spk);
+    if (hasRef) {
+      this._spk.push(spk);
+      if (this._spk.length > SPK_WINDOW) this._spk.shift();
+    }
+    this._hasRef = hasRef;
+
     // First 250 ms of playback: learn the residual echo level, never trigger.
     if (playing && t - this._playingSince < 250) {
+      if (hasRef) this._learnErl(lvl, floor, true);
       this._echo += (Math.max(lvl, this._echo) - this._echo) * 0.3;
       this._run = 0;
       return;
     }
-    const threshold = Math.max(MIN_LEVEL, floor * ABOVE_FLOOR, playing ? this._echo * 2.5 : 0);
+    const echoLimit = playing ? this._echoLimit(lvl, floor) : 0;
+    const threshold = Math.max(MIN_LEVEL, floor * ABOVE_FLOOR, echoLimit);
     const voice = lvl > threshold && this._voiced(analyser.context?.sampleRate || 48000);
     if (voice) {
       this._run += FRAME_MS;
@@ -119,6 +165,7 @@ export class VoiceActivityDetector {
       if (this._run > 0 && ++this._gap <= MAX_GAP_FRAMES) this._run += FRAME_MS;
       else this._run = 0;
       if (playing && lvl <= threshold) this._echo += (lvl - this._echo) * 0.05;
+      if (playing && this._hasRef) this._learnErl(lvl, floor, lvl <= threshold);
     }
     if (this._run === 0) this._fired = false;
     if (this._run >= this.minSpeechMs && !this._fired && playing) {

@@ -45,6 +45,7 @@ export class VoiceSession {
       ? new VoiceActivityDetector({
           getAnalyser: () => orb.analyser,
           isAgentPlaying: () => Boolean(this._speakingNow?.started) && this.tts.echoCancelled,
+          getSpeakerLevel: tts.player ? () => (this.tts.failed ? undefined : this.tts.player.level()) : null,
           onSpeech: () => this._onVadSpeech(),
         })
       : null;
