@@ -59,7 +59,8 @@ Say Natalie asked *"Would you like to hear about the deal?"* and you say *"Sure"
 
 If you start talking while Natalie speaks: `vad.js` notices sustained voice (~200 ms) → `VoiceSession` stops TTS
 (barge-in). If no words follow within ~1.5 s it was a cough and she resumes; otherwise the history records
-`… [interrupted by user at mm:ss]` so the LLM knows what you actually heard.
+`… [interrupted by user at mm:ss]`, and the server turns that into a note so the LLM knows what you actually heard
+(see section 6).
 
 ## 3. Backend files (Python, `voice_agent/`)
 
@@ -111,7 +112,30 @@ If you start talking while Natalie speaks: `vad.js` notices sustained voice (~20
 | Interfaces (`LLMProvider`, `Repository`, SpeechProvider) | Call vendors directly | Swap OpenAI → Groq, JSON → Cosmos, browser speech → approved vendor |
 | Browser talks to Deepgram/ElevenLabs directly | Proxy audio through our server | Lower latency, no audio through serverless functions, key stays in your browser |
 
-## 6. Suggested reading order
+## 6. Making it feel human: conversation features, class by class
+
+Each feature below lives in one or two places. Read the class, then the test that pins the behaviour.
+
+| Feature | What the caller notices | Where it lives | How it works | Test |
+|---|---|---|---|---|
+| **Barge-in** | Talk over Natalie and she stops within ~0.2 s | `vad.js` `VoiceActivityDetector._tick`, `voice.js` `_onVadSpeech` / `_bargeIn` | Every 20 ms: is the mic louder than the background *and* louder than Natalie's own predicted echo (`_echoLimit`), *and* does Silero say it's speech? ~200 ms of that → stop the audio and "hold" it | `test_vad_*` in `tests/test_e2e.py` |
+| **False-interruption resume** | A cough or door bang pauses her, then she carries on | `voice.js` `_onVadSpeech` → `_resumeHeld` | The VAD only *pauses* (keeps the sentences in `_held`). If no words arrive from STT within `FALSE_BARGE_MS` (1.5 s), the held sentences go back to the queue | `test_vad_false_interruption_resumes_agent` |
+| **Fan / noise immunity** | A fan doesn't make her stop | `silero.js` `SileroStream`, `SileroModel.score` | A small neural speech detector (Silero, 2 MB ONNX) runs in the browser on 32 ms frames; fans score ~0.06, speech ~0.9 | `test_silero_scores_speech_high_and_a_fast_fan_low` |
+| **Backchannels** | Saying "okay", "yeah", "mm-hmm" while she talks doesn't cut her off | `voice.js` `isBackchannel`, `_onPartial`, `_onFinal`, `_finishTurnIfIdle` | Short acknowledgement-only text over the agent is parked in `_backchannel` instead of interrupting. If her last sentence was a question, it's sent as your answer when she finishes | `test_backchannel_over_the_agent_does_not_interrupt_and_answers_her_question` |
+| **Interruption context** | After you cut in, she answers you instead of repeating herself, and never reads the marker aloud | `voice.js` `_finishTurnIfIdle` writes the marker; `turn.py` `_sanitize_history` / `strip_interrupt_marker` | The browser stores what you heard + `[interrupted by user at mm:ss]`. The server removes the marker from the LLM's own messages (otherwise the model imitates it) and adds a call-context note "they only heard: …". Any marker the model still emits is stripped before TTS | `test_interrupt_marker_never_reaches_the_llm_or_the_speaker` |
+| **Hold phrases** | "One sec, I'm opening your cart." while a tool runs | `turn.py` `HOLD_PHRASES`, `pick_hold_phrase` | If the model calls a tool before saying anything, a phrase she hasn't used yet this call is spoken immediately | `test_hold_phrases_vary_and_dont_repeat_within_a_call` |
+| **Fillers** | "Let me see." if the reply is slow | `voice.js` `_armFiller`, `FILLERS` | If nothing is audible `FILLER_AFTER_MS` (1.2 s) after you stop, say a short filler; never on the greeting or two turns in a row | `test_slow_reply_gets_one_filler_but_greeting_does_not` |
+| **Tone** | Sounds like a friendly associate, not a script | `prompt.py` `build_system_prompt` (TONE section), persona `style` in the YAML | Wording examples (modeled on Sarvam's demo), "answer first, let them lead", "never repeat a sentence" | `test_prompt_*` in `tests/test_turn.py` |
+| **No pressure** | "I'll do it myself" → a cheerful tip, no re-pitch | YAML guardrail + `prompt.py` "Never pressure" rule; `tools.py` `end_call` reason `self_serve` | Guardrails in the prompt override the script; the scripted demo mirrors it with `_SELF_SERVE` in `demo_llm.py` | `test_doing_it_themselves_closes_warmly_without_pushing` |
+| **Graceful close** | "Anything else I can help you with before I let you go?" before hanging up | `prompt.py` closing rule, YAML `close` step, `end_call` tool description | The model must ask first and call `end_call` only after "no", in the same reply as the goodbye. Busy / opt-out / explicit "bye" skip the question | `test_declining_asks_if_anything_else_before_ending` |
+| **Ending exactly once** | One goodbye, then the call ends | `turn.py` tool loop (`ended_before_round`), `voice.js` `_finishTurnIfIdle` → `end()` | After `end_call`, one more LLM round produces the goodbye; tool calls in it are ignored. Tools stay in the request (Sarvam rejects tool history without tools). If that round fails, the canned `goodbye` is spoken | `test_end_call_happens_once_and_the_goodbye_round_keeps_tools`, `test_failed_goodbye_round_still_says_goodbye` |
+| **Garbled speech** | "I can't go" (misheard) gets "Sorry, did you mean…?" instead of a hang-up | `prompt.py` "Only end the call when the customer clearly says so" | Tells the model STT text can be wrong; clarify rather than act | `test_prompt_asks_to_clarify_garbled_replies_before_ending` |
+| **Opt-out** | "Stop calling me" ends the call even if the LLM is down | `text.py` `is_opt_out`, `turn.py` `CANNED["opt_out"]` | Regex check *before* the LLM; deterministic | `test_opt_out_is_deterministic_and_never_calls_llm` |
+
+Lesson behind most of these: **decide in code what must never go wrong** (opt-out, card numbers, ending once,
+markers), and **steer with the prompt what should feel natural** (tone, closing, clarifying).
+
+## 7. Suggested reading order
 
 1. `voice_agent/agents/cart_recovery.yaml`: what the agent should do.
 2. `voice_agent/turn.py` `run_turn()`: one turn on the server.
