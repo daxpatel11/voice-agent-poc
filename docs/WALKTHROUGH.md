@@ -85,7 +85,7 @@ If you start talking while Natalie speaks: `vad.js` notices sustained voice (~20
 
 | File | Main class | What it does | Why it exists |
 |---|---|---|---|
-| `app.js` | page controller (`boot`, `renderActiveAgent`, `toolLine`, `openSettings`, …) | Wires the 3 panels, the API Connectors dialog (`stageOptions` → `renderStages` → `refreshStages`; `turnHeaders` falls back to the scripted demo), transcript, telemetry; creates a `VoiceSession` per call | All DOM work lives here, so voice logic stays testable |
+| `app.js` | page controller (`boot`, `renderActiveAgent`, `toolLine`, `openSettings`, …) | Wires the 3 panels, the Connectors dialog (`stageOptions` → `renderStages` → `refreshStages`; `turnHeaders` falls back to the scripted demo), transcript, telemetry; creates a `VoiceSession` per call | All DOM work lives here, so voice logic stays testable |
 | `voice.js` | `VoiceSession` | The call loop: start/pause/mute/end, STT callbacks, `_sendTurn`, `_pump` (TTS queue), barge-in, timings | The heart of the browser side |
 | `api.js` | `streamTurn`, `getJSON`, `ApiError` | POST + read SSE from a `fetch` body | `EventSource` can't POST, so we parse SSE ourselves |
 | `speech.js` | `WebSpeechSTT`, `BrowserTTS`, `OpenAITTS`, `createSpeechProviders()` | The **SpeechProvider** interface and free browser implementations; the factory picks providers from settings | Swap speech vendors without touching `voice.js` |

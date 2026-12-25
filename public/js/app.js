@@ -445,23 +445,30 @@ function renderStages() {
         const st = VENDOR_STYLE[o.style || o.vendor || o.id] || VENDOR_STYLE.server;
         const keyId = `key-${stage}-${o.vendor}`;
         const keyRow = o.vendor
-          ? `<div class="key-line">
-              <label for="${keyId}" class="shrink-0 text-slate-600">API Key:</label>
-              <input id="${keyId}" data-vendor="${o.vendor}" type="password" autocomplete="off" spellcheck="false" class="key-input"
-                placeholder="${o.optionalKey ? "optional (server key)" : "paste key"}" aria-label="${escapeHtml(o.label)} API key${stage === "tts" && o.vendor !== "elevenlabs" ? " (voice)" : ""}" />
-              <button type="button" class="eye-sm" aria-label="Show ${escapeHtml(o.label)} key" aria-pressed="false">${svg(BTN_ICONS.eye)}</button>
+          ? `<div class="flex items-center gap-2 text-xs">
+              <label for="${keyId}" class="w-14 shrink-0 font-medium text-slate-700">API Key:</label>
+              <div class="key-line">
+                <input id="${keyId}" data-vendor="${o.vendor}" type="password" autocomplete="off" spellcheck="false" class="key-input"
+                  placeholder="${o.optionalKey ? "optional (server key)" : "paste key"}" aria-label="${escapeHtml(o.label)} API key${stage === "tts" && o.vendor !== "elevenlabs" ? " (voice)" : ""}" />
+                <button type="button" class="eye-sm" aria-label="Show ${escapeHtml(o.label)} key" aria-pressed="false">${svg(BTN_ICONS.eye)}</button>
+              </div>
               <span class="key-state" hidden></span>
             </div>
-            ${o.key_url ? `<a href="${escapeHtml(o.key_url)}" target="_blank" rel="noopener noreferrer" class="-mt-1 text-xs text-[#0067a0] underline">Get a ${escapeHtml(o.label)} key</a>` : ""}`
-          : "";
+            <div class="flex items-center justify-between gap-2">
+              <span class="standby" hidden>Standby • Ready to activate</span>
+              ${o.key_url ? `<a href="${escapeHtml(o.key_url)}" target="_blank" rel="noopener noreferrer" class="ml-auto text-xs text-[#0067a0] underline">Get ${escapeHtml(o.label)} key</a>` : ""}
+            </div>`
+          : '<p class="flex items-center gap-1 text-xs text-slate-500"><span aria-hidden="true">✓</span>No key needed</p>';
         return `<div class="conn-card" data-stage="${stage}" data-id="${o.id}">
-          <div class="flex items-start gap-2.5">
+          <div class="flex items-center gap-3">
             <span class="conn-logo" style="background:${st.bg};color:${st.fg || "#fff"}" aria-hidden="true">${st.mark}</span>
-            <div class="min-w-0 flex-1"><p class="text-sm font-semibold">${escapeHtml(o.label)}</p><p class="truncate text-xs text-slate-600">${escapeHtml(o.sub)}</p></div>
-            <span class="active-badge" hidden><span class="dot bg-emerald-500" aria-hidden="true"></span>Active</span>
+            <div class="min-w-0 flex-1">
+              <p class="flex flex-wrap items-center gap-2 text-sm font-semibold">${escapeHtml(o.label)}<span class="active-badge" hidden><span class="dot bg-emerald-500" aria-hidden="true"></span>Active${STAGE_NOUN[stage]}</span></p>
+              <p class="truncate text-xs text-slate-600">${escapeHtml(o.sub)}</p>
+            </div>
+            <label class="use-btn"><input type="radio" name="stage-${stage}" value="${o.id}" class="sr-only" /><span class="radio-dot" aria-hidden="true"></span><span class="use-text"></span></label>
           </div>
-          <label class="use-btn"><input type="radio" name="stage-${stage}" value="${o.id}" class="sr-only" /><span class="radio-dot" aria-hidden="true"></span><span class="use-text"></span></label>
-          ${keyRow || '<p class="flex items-center gap-1 text-xs text-slate-500"><span aria-hidden="true">✓</span>No key needed</p>'}
+          ${keyRow}
         </div>`;
       })
       .join("");
@@ -529,7 +536,9 @@ function refreshStages() {
       radio.disabled = !usable(o);
       card.classList.toggle("is-active", active);
       card.querySelector(".active-badge").hidden = !active;
-      card.querySelector(".use-text").textContent = active ? `Active${STAGE_NOUN[stage]} ✓` : usable(o) ? `Use ${o.label}` : "Add a key to use";
+      card.querySelector(".use-text").textContent = active ? "Active / In Use" : usable(o) ? `Use ${o.label}` : "Add a key to use";
+      const standby = card.querySelector(".standby");
+      if (standby) standby.hidden = active || !draft[o.vendor];
       const state = card.querySelector(".key-state");
       if (state) {
         state.hidden = !draft[o.vendor];
@@ -539,6 +548,7 @@ function refreshStages() {
   }
   const p = config.providers.find((x) => x.id === sel.llm && x.needs_key);
   els.setModelRow.hidden = !p;
+  if (p) els.stages.llm.querySelector(`.conn-card[data-id="${p.id}"]`).append(els.setModelRow);
   els.setModel.placeholder = p?.default_model || "";
   renderVoiceSelect();
 }
@@ -592,6 +602,29 @@ function renderKeyStatus(s, p) {
   document.getElementById("legend-tts").textContent = `(${v.startsWith("el:") ? "ElevenLabs" : v.startsWith("dg:") ? "Deepgram" : v === "browser" ? "browser" : "OpenAI"})`;
 }
 
+function showStage(stage, focus = false) {
+  for (const tab of els.settingsDialog.querySelectorAll(".stage-tab")) {
+    const on = tab.dataset.stage === stage;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+}
+
+function setupStageTabs() {
+  const tabs = [...els.settingsDialog.querySelectorAll(".stage-tab")];
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => showStage(tab.dataset.stage));
+    tab.addEventListener("keydown", (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      showStage(tabs[(i + step + tabs.length) % tabs.length].dataset.stage, true);
+    });
+  });
+}
+
 async function openSettings() {
   const s = loadLlmSettings();
   draft = { ...loadConnectorKeys() };
@@ -600,6 +633,7 @@ async function openSettings() {
   els.setModel.value = s?.model || "";
   els.setRemember.checked = isRemembered();
   renderStages();
+  showStage("llm");
   if (draft.elevenlabs) loadElevenVoices(draft.elevenlabs).then(renderVoiceSelect);
   els.setLiveNote.classList.toggle("hidden", !session?.active);
   els.settingsDialog.showModal();
@@ -704,6 +738,7 @@ async function boot() {
   els.showTools.addEventListener("change", syncTools);
   syncTools();
   els.setVoice.addEventListener("change", () => (voice = els.setVoice.value));
+  setupStageTabs();
   els.form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = els.input.value.trim();

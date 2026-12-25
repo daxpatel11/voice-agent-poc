@@ -22,7 +22,7 @@
       <div class="flex shrink-0 items-center gap-2.5">
         <button type="button" id="settings-btn" class="flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-          <span class="font-semibold text-slate-900">API Connectors</span>
+          <span class="font-semibold text-slate-900">Connectors</span>
           <span id="settings-label" class="sr-only">AI settings</span>
           <span id="key-status" class="flex items-center gap-1.5 pl-1 font-medium text-slate-700"></span>
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
@@ -211,14 +211,14 @@
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/50">
-    <form method="dialog" class="flex max-h-[92vh] w-[60rem] max-w-[94vw] flex-col">
-      <div class="flex items-start justify-between gap-3 px-6 pb-2 pt-5">
+    <form method="dialog" class="flex max-h-[92vh] w-[56rem] max-w-[94vw] flex-col">
+      <div class="flex items-start justify-between gap-3 px-6 pb-4 pt-5">
         <div>
           <h2 id="settings-title" class="flex items-center gap-2 text-lg font-semibold">
             <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>
-            API Connectors &amp; Pipeline Integrations
+            Connectors &amp; Pipeline Integrations
           </h2>
-          <p class="mt-1 text-sm text-slate-600">Save your API keys and choose which provider to use for each pipeline stage. Only the provider marked "Active" is used. With nothing connected, the free browser speech and scripted demo are used.</p>
+          <p class="mt-1 text-sm text-slate-600">Configure credentials across your voice pipeline. Keys are stored locally in your browser. With nothing connected, free browser speech and the scripted demo are used.</p>
           <p id="set-live-note" class="mt-2 hidden rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">A call is in progress. Changes apply to your next call.</p>
         </div>
         <button value="cancel" formnovalidate aria-label="Close" class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100">
@@ -226,32 +226,47 @@
         </button>
       </div>
 
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-3">
-        <fieldset class="stage">
-          <legend class="stage-title"><span aria-hidden="true">🎙️</span> ASR / STT (Speech to Text)</legend>
-          <p class="stage-help">Select one speech-to-text provider.</p>
-          <div id="stage-stt" class="stage-grid"></div>
-        </fieldset>
+      <div class="flex min-h-0 flex-1 border-t border-slate-200">
+        <div role="tablist" aria-label="Pipeline stage" aria-orientation="vertical" class="w-52 shrink-0 space-y-1 border-r border-slate-200 p-3">
+          <button type="button" role="tab" id="tab-stt" aria-controls="panel-stt" class="stage-tab" data-stage="stt">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+            <span><span class="block text-sm font-semibold">ASR / STT</span><span class="block text-xs text-slate-500">Speech to Text</span></span>
+          </button>
+          <button type="button" role="tab" id="tab-llm" aria-controls="panel-llm" class="stage-tab" data-stage="llm">
+            <span aria-hidden="true" class="mt-0.5 text-sm leading-none">🧠</span>
+            <span><span class="block text-sm font-semibold">LLM</span><span class="block text-xs text-slate-500">Large Language Models</span></span>
+          </button>
+          <button type="button" role="tab" id="tab-tts" aria-controls="panel-tts" class="stage-tab" data-stage="tts">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+            <span><span class="block text-sm font-semibold">TTS</span><span class="block text-xs text-slate-500">Text to Speech</span></span>
+          </button>
+        </div>
 
-        <fieldset class="stage">
-          <legend class="stage-title"><span aria-hidden="true">🧠</span> LLM (Large Language Models) — select 1 active model</legend>
-          <p class="stage-help">Save credentials for several models and pick the one the voice agent uses.</p>
-          <div id="stage-llm" class="stage-grid"></div>
-          <div id="set-model-row" class="mt-3 max-w-xs">
-            <label for="set-model" class="set-label">Model <span class="font-normal text-slate-500">(optional)</span></label>
-            <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input font-mono" />
+        <div class="h-[30rem] max-h-[60vh] min-w-0 flex-1 overflow-y-auto px-5 py-4">
+          <section role="tabpanel" id="panel-stt" aria-labelledby="tab-stt" class="stage-panel" hidden>
+            <h3 class="stage-title"><span aria-hidden="true">🎙️</span> ASR / STT (Speech to Text)</h3>
+            <p class="stage-help">Select one speech-to-text provider.</p>
+            <div id="stage-stt" class="stage-grid"></div>
+          </section>
+          <section role="tabpanel" id="panel-llm" aria-labelledby="tab-llm" class="stage-panel" hidden>
+            <h3 class="stage-title"><span aria-hidden="true">🧠</span> LLM (Large Language Model)</h3>
+            <p class="stage-help">Save credentials for several models and select the one the voice agent uses. Only the marked provider is active.</p>
+            <div id="stage-llm" class="stage-grid"></div>
+          </section>
+          <section role="tabpanel" id="panel-tts" aria-labelledby="tab-tts" class="stage-panel" hidden>
+            <h3 class="stage-title"><span aria-hidden="true">🔊</span> TTS (Text to Speech / Voice)</h3>
+            <p class="stage-help">Select one voice generation provider, then pick its voice.</p>
+            <div id="stage-tts" class="stage-grid"></div>
+          </section>
+          <div id="set-model-row" class="card-extra">
+            <label for="set-model" class="text-xs font-medium text-slate-700">Model <span class="font-normal text-slate-500">(optional)</span></label>
+            <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input mt-1 py-1.5 font-mono" />
           </div>
-        </fieldset>
-
-        <fieldset class="stage">
-          <legend class="stage-title"><span aria-hidden="true">🔊</span> TTS (Text to Speech / Voice)</legend>
-          <p class="stage-help">Select one voice generation provider.</p>
-          <div id="stage-tts" class="stage-grid"></div>
-          <div id="set-voice-row" class="border-t border-emerald-200 pt-2">
+          <div id="set-voice-row" class="card-extra">
             <label for="set-voice" class="text-xs font-medium text-slate-700">Agent voice</label>
             <select id="set-voice" class="set-input mt-1 py-1.5"></select>
           </div>
-        </fieldset>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-3">
