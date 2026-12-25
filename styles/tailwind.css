@@ -39,14 +39,14 @@
 
   /* Transcript */
   .bubble-row { @apply flex; }
-  .bubble { @apply max-w-[85%] rounded-xl px-3.5 py-2.5 text-[14.5px] leading-snug shadow-sm; }
+  .bubble { @apply max-w-[85%] rounded-xl px-3 py-2 text-sm leading-snug shadow-sm; }
   .bubble-agent { @apply bg-sky-50 text-slate-900 ring-1 ring-sky-200; }
   .bubble-user { @apply w-fit bg-amber-50 text-slate-900 ring-1 ring-amber-200; }
   .bubble-partial { @apply italic text-slate-600; }
   .system-line { @apply text-center text-xs text-slate-600; }
-  .tool-line { @apply flex flex-wrap items-center gap-1.5 text-left text-xs text-slate-700; }
-  .tool-chip { @apply inline-flex items-center gap-1 rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 font-mono font-semibold text-teal-900; }
-  .tool-result { @apply rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900; }
+  .tool-line { @apply flex min-w-0 items-center gap-1.5 text-left text-xs text-slate-700; }
+  .tool-chip { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 font-semibold text-teal-900; }
+  .tool-result { @apply min-w-0 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900; }
   #transcript.hide-tools .tool-line { display: none; }
 
   /* Settings dialog */
@@ -63,16 +63,16 @@
 
 /* ---------- Pipeline: one bar per turn on a shared seconds axis ---------- */
 @layer components {
-  .pipe-grid { @apply grid items-center gap-x-3 gap-y-1; grid-template-columns: 7rem minmax(0, 1fr) 15rem; }
-  .pipe-row { @apply py-2; }
-  .pipe-track { @apply relative h-7 rounded-md bg-slate-50 ring-1 ring-inset ring-slate-200; }
+  .pipe-grid { @apply grid cursor-pointer list-none items-center gap-x-3 gap-y-1 rounded py-1 hover:bg-slate-50; grid-template-columns: 6.5rem minmax(0, 1fr) 15.5rem; }
+  .pipe-grid::-webkit-details-marker { display: none; }
+  .pipe-row { @apply py-0.5; }
+  .pipe-track { @apply relative block h-5 rounded bg-slate-50 ring-1 ring-inset ring-slate-200; }
   .pipe-ticks { @apply relative h-4 font-mono text-[10px] text-slate-500; }
   .pipe-ticks span { @apply absolute -translate-x-1/2; }
   .pipe-gridline { @apply absolute bottom-0 top-0 w-px bg-slate-200; }
-  .pipe-stats { @apply text-right text-xs tabular-nums text-slate-700; }
-  .pipe-detail { @apply mt-1 flex flex-wrap items-center gap-1.5 pl-[7.75rem] text-xs text-slate-600; }
-  details.pipe-detail { @apply block; }
-  .seg { @apply absolute top-0 flex h-7 items-center justify-center overflow-hidden rounded px-1 text-[10.5px] font-semibold text-white; }
+  .pipe-stats { @apply whitespace-nowrap text-right text-xs tabular-nums text-slate-700; }
+  .pipe-detail { @apply mt-1 flex flex-wrap items-center gap-1.5 pl-[7.25rem] text-xs text-slate-600; }
+  .seg { @apply absolute top-0 flex h-5 items-center justify-center overflow-hidden rounded px-1 text-[10.5px] font-semibold text-white; }
   .seg.seg-low { @apply top-[35%] h-[65%]; }
   .seg-label { @apply truncate; }
   .seg-asr { background: #2563eb; }
@@ -84,7 +84,7 @@
   .seg-error { background: #b91c1c; }
   .seg-tts { background: #ea580c; z-index: 2; }
   .seg-tick { @apply absolute top-0 h-full w-0.5 bg-white/80; }
-  .pipe-marker { @apply absolute -top-1 z-10 h-9 w-0.5 bg-sky-400; }
+  .pipe-marker { @apply absolute -top-1 z-10 h-7 w-0.5 bg-sky-400; }
   .pipe-marker::before { content: ""; @apply absolute -left-[3px] -top-1 h-2 w-2 rounded-full bg-sky-400; }
   .pipe-chip { @apply inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-slate-700; }
   .pipe-chip b { @apply font-mono font-semibold; }

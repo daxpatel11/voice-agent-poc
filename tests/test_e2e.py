@@ -382,7 +382,7 @@ def test_turn_pipeline_shows_stage_timings(page):
     expect(rows).to_have_count(2)
     newest = rows.first
     expect(newest).to_contain_text("Turn 2")
-    expect(newest).to_contain_text("first audio")
+    expect(newest).to_contain_text("First audio")
     expect(newest).to_contain_text("Turn duration")
     expect(newest.locator(".seg-asr")).to_have_count(1)
     expect(newest.locator(".seg-endpoint")).to_have_count(1)

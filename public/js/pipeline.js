@@ -118,8 +118,9 @@ export class PipelineView {
     this.axis.innerHTML = `<span></span><div class="pipe-ticks">${ticks.map((t) => `<span style="left:${pct(t)}">${t / 1000}s</span>`).join("")}</div><span></span>`;
     this.axis.classList.remove("hidden");
     const n = this.rows.length;
+    const open = new Set([...this.list.querySelectorAll("details[open]")].map((d) => d.dataset.n));
     this.list.innerHTML = this.rows
-      .map((r, i) => `<li class="pipe-row">${this._row(i + 1, r.timing, r.a, scale, this.live && i === n - 1)}</li>`)
+      .map((r, i) => `<li class="pipe-row"><details data-n="${i + 1}"${open.has(String(i + 1)) ? " open" : ""}>${this._row(i + 1, r.timing, r.a, scale, this.live && i === n - 1)}</details></li>`)
       .reverse()
       .join("");
   }
@@ -145,26 +146,24 @@ export class PipelineView {
     const who = t.userText ? `You: “${esc(t.userText.length > 60 ? t.userText.slice(0, 57) + "…" : t.userText)}”${st.typed ? " (typed)" : ""}` : "Call connected (greeting)";
     const chip = (cls, label, v) => (v == null ? "" : `<span class="pipe-chip ${cls}">${label} <b>${v}</b></span>`);
     return `
-      <div class="pipe-grid">
-        <p class="text-sm"><span class="font-semibold">Turn ${n}</span>${active ? ' <span class="text-xs font-semibold text-emerald-700">(active)</span>' : ""}</p>
-        <div class="pipe-track" aria-hidden="true">
+      <summary class="pipe-grid" title="Show turn details">
+        <span class="text-[13px]"><span class="font-semibold">Turn ${n}</span>${active ? ' <span class="font-semibold text-emerald-700">(Active)</span>' : ""}</span>
+        <span class="pipe-track" aria-hidden="true">
           ${this.gridlines}
           ${a.segs.asr.map((s) => bar(s)).join("")}${a.segs.llm.map((s) => bar(s)).join("")}${a.segs.tts.map((s) => bar(s, true)).join("")}
           ${a.marker != null ? `<span class="pipe-marker" style="left:${pct(a.marker)}"></span>` : ""}
-        </div>
-        <p class="pipe-stats">
-          ${st.firstAudio != null ? `first audio <b class="text-emerald-700">${fmt(st.firstAudio)}</b>` : "no audio"}
-          <br><span class="text-slate-500">Turn duration: ${fmt(a.total)}</span>
-        </p>
-      </div>
-      <p class="pipe-detail">
+        </span>
+        <span class="pipe-stats">
+          ${st.firstAudio != null ? `First audio: <b class="text-emerald-700">${fmt(st.firstAudio)}</b>` : "No audio"}
+          <span class="text-slate-400" aria-hidden="true">|</span> Turn duration: ${fmt(a.total)}
+        </span>
+      </summary>
+      <div class="pipe-detail">
         <span>${who}</span>${st.interrupted ? ' <span class="pipe-chip seg-guard-chip">barge-in</span>' : ""}
         ${t.server?.trace_id ? `<code class="text-[11px] text-slate-500" title="Trace ID (matches the server log line)">${esc(t.server.trace_id)}</code>` : ""}
         ${t.stt || t.tts ? `<span class="text-slate-500">${[t.stt && `ASR (${esc(t.stt)})`, t.tts && `TTS (${esc(t.tts)})`].filter(Boolean).join(" · ")}</span>` : ""}
-      </p>
-      <details class="pipe-detail">
-        <summary class="cursor-pointer select-none text-slate-600">Stage timings</summary>
-        <p class="mt-1 flex flex-wrap gap-1.5">
+      </div>
+      <p class="pipe-detail">
         ${chip("chip-asr", "ASR (streaming)", st.asr != null ? fmt(st.asr) : null)}
         ${chip("chip-endpoint", "endpoint", st.endpoint != null ? fmt(st.endpoint) : null)}
         ${chip("chip-llm", "LLM first token", st.firstToken != null ? fmt(st.firstToken) : null)}
@@ -173,7 +172,6 @@ export class PipelineView {
         ${st.tools.map((x) => chip("chip-tool", "tool", esc(x))).join("")}
         ${chip("chip-tts", "TTS speaking", st.tts != null ? fmt(st.tts) : null)}
         ${chip("chip-net", "network", st.network != null ? fmt(st.network) : null)}
-        </p>
-      </details>`;
+      </p>`;
   }
 }

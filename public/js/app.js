@@ -39,6 +39,7 @@ const svg = (paths, cls = "h-4 w-4") =>
 const BTN_ICONS = {
   start: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
   again: '<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
   pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
   resume: '<path d="m7 4 13 8-13 8z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -88,7 +89,7 @@ function renderActiveAgent() {
     <div class="min-w-0 flex-1">
       <p class="font-semibold">${escapeHtml(agent.name)}</p>
       <p id="active-agent-call" class="text-xs text-slate-600"></p>
-      <p class="mt-0.5 text-xs text-slate-600">${escapeHtml(agent.description || "")}</p>
+      <p class="mt-0.5 truncate text-xs text-slate-500" title="${escapeHtml(agent.description || "")}">${escapeHtml(agent.description || "")}</p>
     </div>
     <span class="chip shrink-0 font-semibold ${badge}"><span class="dot ${state === "Active" ? "bg-emerald-500" : "bg-current"}" aria-hidden="true"></span>${state}</span>`;
   renderCallMeta();
@@ -147,13 +148,15 @@ function toolLine(name, summary) {
   li.className = "tool-line";
   const chip = document.createElement("span");
   chip.className = "tool-chip";
-  chip.textContent = `🔧 tool: ${name}`;
+  chip.innerHTML = `${svg(BTN_ICONS.wrench, "h-3 w-3")}<span></span>`;
+  chip.lastChild.textContent = `tool: ${name}`;
   const arrow = document.createElement("span");
   arrow.setAttribute("aria-hidden", "true");
   arrow.textContent = "→";
   const result = document.createElement("span");
   result.className = "tool-result";
   result.textContent = summary;
+  result.title = summary;
   li.append(chip, arrow, result);
   els.log.append(li);
   scrollDown();
@@ -275,8 +278,8 @@ const ui = {
   },
   onTool(ev) {
     const summary = {
-      get_cart: () => `looked up cart: ${ev.result.items?.map((i) => i.short_name).join(", ") || "empty"}${ev.result.total ? ` · $${ev.result.total.toFixed(2)}` : ""}`,
-      get_offer: () => (ev.result.found ? `found offer: $${ev.result.instant_savings} off${ev.result.free_shipping ? " + free shipping" : ""}` : "no offer"),
+      get_cart: () => `${ev.result.items?.map((i) => i.short_name).join(", ") || "Empty cart"}${ev.result.total ? ` • $${ev.result.total.toFixed(2)}` : ""} • Checked cart`,
+      get_offer: () => (ev.result.found ? `Applied: $${ev.result.instant_savings} off${ev.result.free_shipping ? " + free shipping" : ""}` : "No offer"),
       search_products: () => `"${ev.args.query}" → ${ev.result.results?.map((r) => r.name).join(", ") || "no matches"}`,
       add_item_to_cart: () => (ev.result.ok ? `added ${ev.result.added.quantity} × ${ev.result.added.name} · cart $${ev.result.cart.total.toFixed(2)}` : ev.result.message),
       modify_cart: () => (ev.result.ok ? (ev.result.removed ? `removed ${ev.result.removed.name}` : `updated to ${ev.result.updated.quantity} × ${ev.result.updated.name}`) + ` · cart $${ev.result.cart.total.toFixed(2)}` : ev.result.message),
