@@ -9,6 +9,7 @@ import {
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
 import { VoiceSession } from "./voice.js";
+import { loadSilero } from "./silero.js";
 import { PipelineView } from "./pipeline.js";
 
 const $ = (id) => document.getElementById(id);
@@ -766,3 +767,5 @@ async function boot() {
 }
 
 boot();
+// Warm the speech-vs-noise model in the background so the first call's barge-in uses it from the start.
+(window.requestIdleCallback || setTimeout)(() => loadSilero().catch(() => {}));

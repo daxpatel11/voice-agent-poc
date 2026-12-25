@@ -2,7 +2,8 @@
 // Fires onSpeech when sustained *human voice* is heard while the agent is playing audio, ~200 ms after the
 // user starts talking, instead of waiting for the first transcript.
 //
-// A frame counts as voice only if both hold:
+// A frame counts as voice only if both hold (when the Silero speech model is loaded, it replaces the pitch
+// check in 2 and the noise floor is relaxed, since the model itself rejects fans, AC, traffic and typing):
 //   1. Loud enough: above the background-noise floor (the quietest level of the last ~2 s, so steady
 //      sounds such as a fan or AC become "background" within moments) and above the agent's residual echo.
 //      Echo is judged against what the agent is playing *right now* (the speaker level, when the TTS exposes
@@ -26,12 +27,16 @@ const SPK_WINDOW = 15;        // frames (~300 ms) of speaker level kept: covers 
 const ECHO_MARGIN = 3;        // user voice must be ~10 dB above the predicted echo
 const ERL_INIT = 0.5;         // starting mic/speaker echo ratio (pessimistic); learned within ~1 s of playback
 const MIN_SPK = 0.005;        // below this the agent is effectively silent; nothing to learn
+const SPEECH_ON = 0.5;        // Silero probability that starts a speech run...
+const SPEECH_KEEP = 0.35;     // ...and keeps it going (hysteresis, Silero's recommended pair)
+const ABOVE_FLOOR_ML = 1.5;   // with the model deciding speech vs noise, only a light loudness gate is needed
 
 /** Fast local barge-in detector: fires onSpeech after ~200 ms of sustained human voice while the agent is
  * talking. Detects voice, not words (the STT service does the words). */
 export class VoiceActivityDetector {
-  constructor({ getAnalyser, isAgentPlaying, onSpeech, getSpeakerLevel = null, minSpeechMs = 200, now = () => performance.now() }) {
+  constructor({ getAnalyser, isAgentPlaying, onSpeech, getSpeakerLevel = null, speechModel = null, minSpeechMs = 200, now = () => performance.now() }) {
     this.getAnalyser = getAnalyser;
+    this.speechModel = speechModel; // { start(), stop(), probability: number | null }
     this.getSpeakerLevel = getSpeakerLevel;
     this._spk = [];
     this._erl = ERL_INIT; // echo return ratio (mic level / speaker level); a property of the room, kept for the call
@@ -53,10 +58,12 @@ export class VoiceActivityDetector {
 
   start() {
     this.stop();
+    this.speechModel?.start();
     this._timer = setInterval(() => this._tick(), FRAME_MS);
   }
 
   stop() {
+    this.speechModel?.stop();
     clearInterval(this._timer);
     this._timer = null;
   }
@@ -156,8 +163,11 @@ export class VoiceActivityDetector {
       return;
     }
     const echoLimit = playing ? this._echoLimit(lvl, floor) : 0;
-    const threshold = Math.max(MIN_LEVEL, floor * ABOVE_FLOOR, echoLimit);
-    const voice = lvl > threshold && this._voiced(analyser.context?.sampleRate || 48000);
+    const prob = this.speechModel?.probability ?? null;
+    const threshold = Math.max(MIN_LEVEL, floor * (prob === null ? ABOVE_FLOOR : ABOVE_FLOOR_ML), echoLimit);
+    const voice = lvl > threshold && (prob === null
+      ? this._voiced(analyser.context?.sampleRate || 48000)
+      : prob >= (this._run > 0 ? SPEECH_KEEP : SPEECH_ON));
     if (voice) {
       this._run += FRAME_MS;
       this._gap = 0;

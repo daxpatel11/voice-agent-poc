@@ -722,6 +722,77 @@ def test_vad_ignores_agents_own_echo_over_a_fan_but_hears_the_user(page):
     assert result["barge"]["firedAt"] - result["userAt"] <= 240
 
 
+SILERO_JS = """async (b64) => {
+  const { loadSilero, SileroModel } = await import('/js/silero.js');
+  const m = new SileroModel(await loadSilero());
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const dv = new DataView(bytes.buffer);
+  let off = 12; while (String.fromCharCode(...bytes.slice(off, off + 4)) !== 'data') off += 8 + dv.getUint32(off + 4, true);
+  const n = dv.getUint32(off + 4, true) / 2, speech = new Float32Array(n);
+  for (let i = 0; i < n; i++) speech[i] = dv.getInt16(off + 8 + i * 2, true) / 32768;
+  const SR = 16000; let seed = 3, lp = 0; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  // A fast fan: low-passed whoosh modulated at the blade-pass rate plus a 100 Hz motor hum (looks "pitched").
+  const fan = (i, g) => { const ts = i / SR; lp += 0.15 * (rnd() - lp);
+    let hum = 0; for (let h = 1; h <= 4; h++) hum += Math.sin(2 * Math.PI * 100 * h * ts) / h;
+    return g * (2.2 * lp * (1 + 0.6 * Math.sin(2 * Math.PI * 6 * ts)) + 0.25 * hum); };
+  const run = async (len, f) => { m.reset(); const ps = []; let ms = 0;
+    for (let s = 0; s + 512 <= len; s += 512) { const fr = new Float32Array(512); for (let k = 0; k < 512; k++) fr[k] = f(s + k);
+      const c = performance.now(); ps.push(await m.score(fr)); ms += performance.now() - c; }
+    return { max: Math.max(...ps), share: ps.filter(p => p >= 0.5).length / ps.length, ms: ms / ps.length }; };
+  return { fan: await run(SR * 5, i => fan(i, 0.1)), loudFan: await run(SR * 5, i => fan(i, 0.3)),
+           speechOverFan: await run(n, i => speech[i] + fan(i, 0.1)) };
+}"""
+
+
+def test_silero_scores_speech_high_and_a_fast_fan_low(page):
+    import base64
+    from pathlib import Path
+
+    wav = base64.b64encode((Path(__file__).parent / "fixtures" / "speech_16k.wav").read_bytes()).decode()
+    r = page.evaluate(SILERO_JS, wav)
+    assert r["fan"]["max"] < 0.5 and r["loudFan"]["max"] < 0.5  # never speech, even 3x louder
+    assert r["speechOverFan"]["share"] > 0.6                       # real speech (macOS `say`) over the fan
+    assert r["fan"]["ms"] < 5                                      # ~0.2 ms per 32 ms frame: no added latency
+
+
+def test_vad_trusts_the_speech_model_over_a_pitched_fan_hum(page):
+    """A motor hum is periodic, so the rule-based pitch check would accept it; the speech model rejects it."""
+    result = page.evaluate(
+        """async () => {
+          const { VoiceActivityDetector } = await import('/js/vad.js');
+          const SR = 48000, N = 2048;
+          let t = 0, n0 = 0, fired = 0, firedAt = null, prob = 0.05, src = () => 0;
+          const hum = (i) => { let v = 0; for (let h = 1; h <= 4; h++) v += Math.sin(2 * Math.PI * 100 * h * i / SR) / h;
+            return v * (0.04 + 0.03 * Math.sin(2 * Math.PI * 6 * i / SR)); };     // whooshing 100 Hz hum
+          const voice = (i) => { let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * 140 * h * i / SR) / h; return 0.12 * v + hum(i); };
+          const analyser = { fftSize: N, context: { sampleRate: SR }, getFloatTimeDomainData(a) { for (let k = 0; k < N; k++) a[k] = src(n0 + k); } };
+          const model = { start() {}, stop() {}, get probability() { return prob; } };
+          const v = new VoiceActivityDetector({ getAnalyser: () => analyser, isAgentPlaying: () => true, speechModel: model,
+            onSpeech: () => { fired++; firedAt ??= t; }, now: () => t });
+          const run = (ms, f, p) => { src = f; prob = p; for (let k = 0; k < ms / 20; k++) { t += 20; n0 += SR / 50; v._tick(); } return fired; };
+          run(300, () => 0, 0.01);
+          const fan = run(3000, hum, 0.05);
+          const start = t;
+          const spoke = run(600, voice, 0.95);
+          const noModel = new VoiceActivityDetector({ getAnalyser: () => analyser, isAgentPlaying: () => true,
+            speechModel: { start() {}, stop() {}, probability: null }, onSpeech: () => {}, now: () => t });
+          for (let k = 0; k < 25; k++) { src = k < 20 ? () => 0 : voice; t += 20; n0 += SR / 50; noModel._tick(); }
+          return { fan, spoke, latency: firedAt - start, fallbackRuns: noModel._run > 0 };
+        }"""
+    )
+    assert result["fan"] == 0
+    assert result["spoke"] == 1 and result["latency"] <= 240
+    assert result["fallbackRuns"]  # model not loaded yet: the rule-based check still works
+
+
+def test_call_runs_the_speech_model_on_the_live_mic(quiet_browser, base_url):
+    ctx, page, _ = _stream_page(quiet_browser, base_url)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(page.locator("#status")).to_contain_text("speaking")
+    page.wait_for_function("() => typeof window.__session.vad.speechModel.probability === 'number'", timeout=10000)
+    assert page.evaluate("window.__session.vad.speechModel.probability") < 0.5  # silent fake mic
+    ctx.close()
+
+
 def test_deepgram_aura_voice_needs_only_the_deepgram_key(quiet_browser, base_url):
     setup = (
         "localStorage.setItem('speechSettings', JSON.stringify({stt: 'deepgram', deepgramKey: 'dg-test-key', elevenKey: ''}));"

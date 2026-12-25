@@ -11,6 +11,7 @@
 
 import { streamTurn, ApiError } from "./api.js";
 import { VoiceActivityDetector } from "./vad.js";
+import { SileroStream } from "./silero.js";
 
 const END_OF_SPEECH_MS = 600;     // browser STT: silence after a final result before we send the turn
 const STT_EOT_FALLBACK_MS = 1500; // streaming STT decides end of turn; this only covers a missed signal
@@ -46,6 +47,7 @@ export class VoiceSession {
           getAnalyser: () => orb.analyser,
           isAgentPlaying: () => Boolean(this._speakingNow?.started) && this.tts.echoCancelled,
           getSpeakerLevel: tts.player ? () => (this.tts.failed ? undefined : this.tts.player.level()) : null,
+          speechModel: new SileroStream({ getStream: () => orb.stream }),
           onSpeech: () => this._onVadSpeech(),
         })
       : null;
