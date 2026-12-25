@@ -3,7 +3,6 @@
 A browser voice agent demo with **fake data**, for illustration only (not an official Sam's Club product). Press **Start Speaking** and talk to *Natalie*:
 
 - **Cart Recovery Nudge**: Natalie calls about the Samsung 65-inch TV left in your cart. She offers $50 instant savings plus free shipping and walks you through app → cart → Check out → pay in full or monthly. Then she confirms delivery.
-- **Order Assistant**: a fast, friendly voice order taker. Natalie asks your name and handles small talk. She lists options ("cheese, pepperoni, or combo?") and asks the size (whole pizza or a slice). She lets you change your mind ("actually make it a whole pizza"), suggests an add-on, and places the order for pickup or delivery.
 
 You can interrupt her (barge-in) or pause the call. With an OpenAI key she speaks with a natural OpenAI voice; otherwise she uses the free browser voice.
 
@@ -12,7 +11,7 @@ You can interrupt her (barge-in) or pause the call. With an OpenAI key she speak
 ┌ Agent & phone ─────┐┌ Voice interaction hub ────────┐┌ Live transcript & tool execution ─┐
 │ Active agent card  ││ orb + wave lines (mic/speaker) ││ agent / user bubbles               │
 │ Cart Recovery ● Live││ End call · Start/Pause · timer ││ 🔧 tool: get_cart → result chips   │
-│ Order Assistant    ││ telemetry: first audio, turn # ││ Show tool logs switch              │
+│ (more agents: YAML)││ telemetry: first audio, turn # ││ Show tool logs switch              │
 │ Phone (coming soon)││ Mute · Call settings           ││ type a reply                       │
 └────────────────────┘└────────────────────────────────┘└────────────────────────────────────┘
 ┌ Real-time pipeline telemetry: one bar per turn on a shared seconds axis ──────────────────────┐
@@ -59,7 +58,7 @@ voice_agent/
   demo_llm.py                scripted offline LLM (LLM_PROVIDER=fake) for tests / key-less demos
   prompt.py, tools.py, repository.py, state.py, text.py, agents.py, config.py
   tts.py                     optional OpenAI voice proxy (/api/tts)
-  agents/*.yaml              one file per agent (cart_recovery, order_assistant)
+  agents/*.yaml              one file per agent (cart_recovery)
 data/*.json                  fake carts / offers / delivery estimates / catalog
 public/                      static UI (index.html, styles.css, js/{app,voice,speech,orb,api}.js)
 tests/                       unit, API conversation, live (real LLM), Playwright e2e
@@ -107,7 +106,6 @@ The **pipeline telemetry** panel under the call shows one bar per turn (newest f
 | TTS | first audio → last audio (or barge-in); drawn on the lower part of the bar so the LLM's streaming tail stays visible above it | browser |
 
 - **First audio** is the time from your last recognized word to Natalie's first audio. With the OpenAI voice this includes the `/api/tts` request for the first sentence; later sentences are prefetched while earlier ones play.
-- **Batch** is an estimate: what first audio would be if we waited for the full reply before speaking.
 
 Each row shows its trace ID (`<call_id>-t<n>`). The server logs the same ID with the spans as a JSON `turn` log line, so you can match a row to the Vercel or container logs.
 
@@ -148,7 +146,7 @@ Open **⚙ AI settings** → *Streaming speech*, paste a Deepgram key (speech-to
 
 ## Add an agent
 
-Add a file `voice_agent/agents/<name>.yaml` (copy `cart_recovery.yaml` or `order_assistant.yaml`). It defines the persona, goal, ordered `steps`, allowed `tools`, `guardrails`, `languages` and `sample_transcript`. It shows up in the left panel automatically.
+Add a file `voice_agent/agents/<name>.yaml` (copy `cart_recovery.yaml`). It defines the persona, goal, ordered `steps`, allowed `tools`, `guardrails`, `languages` and `sample_transcript`. It shows up in the left panel automatically.
 
 To add a new tool:
 1. Implement it in `voice_agent/tools.py`.
@@ -175,7 +173,7 @@ LLM_API_KEY=sk-... uv run pytest -m live -v      # real LLM evals (never in CI)
 scripts/smoke.sh http://127.0.0.1:8000 [code]    # curl smoke test against any deployment
 ```
 
-The scripted conversations cover the yes, no, "not now", off-topic, opt-out and tampered-state cases. They also cover the full Order Assistant flow (name → options → size → change of mind → upsell → pickup) and the `/api/tts` proxy, using a mocked OpenAI.
+The scripted conversations cover the yes, no, "not now", off-topic, opt-out and tampered-state cases. They also cover the `/api/tts` proxy, using a mocked OpenAI.
 
 ## Deploy
 

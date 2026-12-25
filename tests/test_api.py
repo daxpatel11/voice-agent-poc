@@ -17,7 +17,7 @@ def client(app_factory):
 def test_health_and_agent_listing(client):
     assert client.get("/api/health").json() == {"status": "ok"}
     agents = client.get("/api/agents").json()
-    assert [a["id"] for a in agents] == [AGENT_ID, "order-assistant"]
+    assert [a["id"] for a in agents] == [AGENT_ID]
     assert {a["persona"]["name"] for a in agents} == {"Natalie"}
     assert {a["persona"]["company"] for a in agents} == {"Sam's Club"}
     assert "guardrails" not in agents[0] and "steps" not in agents[0]
@@ -79,35 +79,6 @@ def test_opt_out_ends_call_and_blocks_further_turns(client):
     assert "won't receive any more calls" in reply
     c.say("hello?")
     assert any(e["type"] == "error" and e["code"] == "call_ended" for e in c.events)
-
-
-def test_order_assistant_takes_order_with_change_of_mind_and_upsell(client):
-    """The flow from the reference video: name, small talk, options, variant, change, upsell, pickup."""
-    c = Conversation(client, agent_id="order-assistant")
-    assert c.say().endswith("What's your name?")
-    assert "Hi Sudarshan" in c.say("hey Natalie I'm Sudarshan")
-    assert "thanks Sudarshan" in c.say("your voice is amazing")
-    assert "pepperoni pizza" in c.say("let's do some pizza") and c.tools == ["search_products"]
-    assert "whole 16-inch pizza or a slice" in c.say("one pepperoni pizza")
-    assert "adding a slice of pepperoni pizza" in c.say("let's do a slice")
-    assert "updated that to a whole pepperoni pizza" in c.say("actually make it a whole pizza")
-    assert c.tools == ["modify_cart"]
-    assert "fountain drink" in c.say("something to go with it maybe")
-    c.say("a large fountain drink")
-    assert "pickup at the club or delivery" in c.say("that's it")
-    reply = c.say("pickup please")
-    order = c.state["orders"][0]
-    assert order["fulfillment"] == "pickup" and order["total"] == 10.98
-    assert "$10.98" in reply and "pickup" in reply
-    c.say("no thanks")
-    assert c.state["ended"] and c.state["end_reason"] == "completed"
-
-
-def test_order_assistant_deflects_off_topic(client):
-    c = Conversation(client, agent_id="order-assistant")
-    c.say()
-    c.say("I'm Sam")
-    assert c.say("what's the weather like").startswith("I can only help with your order today.")
 
 
 def test_tampered_or_foreign_state_is_rejected(client, app_factory):

@@ -233,31 +233,6 @@ def test_mute_stops_listening_until_unmuted(page):
     page.wait_for_function("() => window.__rec && window.__rec.running")
 
 
-def test_order_assistant_voice_order_with_change_of_mind(page):
-    page.get_by_role("button", name="Order Assistant").click()
-    expect(page.locator(".live-badge")).to_have_count(0)
-    page.get_by_role("button", name="Start a call with Natalie").click()
-    expect(agent_bubbles(page).first).to_contain_text("What's your name?")
-    steps = [
-        ("I'm Sudarshan", "Hi Sudarshan"),
-        ("let's do some pizza", "Which one would you like?"),
-        ("one pepperoni pizza", "whole 16-inch pizza or a slice"),
-        ("a slice", "adding a slice of pepperoni pizza"),
-        ("actually make it a whole pizza", "updated that to a whole pepperoni pizza"),
-        ("that's it", "pickup at the club or delivery"),
-        ("pickup", "$9.98"),
-    ]
-    for i, (text, reply) in enumerate(steps, start=2):
-        wait_listening(page)
-        say(page, text)
-        expect(agent_bubbles(page)).to_have_count(i)
-        expect(agent_bubbles(page).last).to_contain_text(reply)
-    log = page.locator("#transcript")
-    for tool in ("search_products", "add_item_to_cart", "modify_cart", "place_order"):
-        expect(log).to_contain_text(tool)
-    expect(log).to_contain_text("updated to 1 × pepperoni pizza (whole 16-inch pizza)")
-
-
 def test_typed_opt_out_ends_call(page):
     page.get_by_role("button", name="Start a call with Natalie").click()
     wait_listening(page)
@@ -408,13 +383,13 @@ def test_turn_pipeline_shows_stage_timings(page):
     newest = rows.first
     expect(newest).to_contain_text("Turn 2")
     expect(newest).to_contain_text("first audio")
-    expect(newest).to_contain_text("batch ≈")
+    expect(newest).to_contain_text("Turn duration")
     expect(newest.locator(".seg-asr")).to_have_count(1)
     expect(newest.locator(".seg-endpoint")).to_have_count(1)
     expect(newest.locator(".seg-tool")).to_have_count(1)  # get_cart
     expect(newest.locator(".seg-tts")).to_have_count(1)
     expect(newest.locator("code")).to_have_text(re.compile(r"-t2$"))
-    expect(page.locator("#pipeline-summary")).to_contain_text("streaming vs")
+    expect(page.locator("#pipeline-summary")).to_contain_text("Average first audio")
 
 
 # ---------- Streaming speech (Deepgram STT + ElevenLabs TTS), vendors mocked at the WebSocket level ----------

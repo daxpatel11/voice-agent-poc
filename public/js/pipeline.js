@@ -2,7 +2,6 @@
 //   ASR (streaming partials while the user speaks) → endpoint (silence wait) → LLM rounds (first-token tick)
 //   and tool calls → TTS (first audio → last audio; light-blue marker = first audio heard).
 //   TTS is drawn on the lower part of the bar so the LLM's streaming tail stays visible above it.
-// "Batch" is what first audio would have been if we waited for the full LLM reply before speaking.
 
 const fmt = (ms) => (ms == null || Number.isNaN(ms) ? "–" : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -45,8 +44,6 @@ export function analyzeTurn(t) {
   }
 
   const firstAudio = t.firstAudio != null ? t.firstAudio - heardFrom : null;
-  const ttsStartDelay = t.firstAudio != null && t.firstSentence != null ? Math.max(0, t.firstAudio - t.firstSentence) : 0;
-  const batch = t.done != null && firstAudio != null ? t.done - heardFrom + ttsStartDelay : null;
   const ends = [rel(t.done), rel(audioStop), rel(t.request)].filter((x) => x != null);
   return {
     segs,
@@ -62,7 +59,6 @@ export function analyzeTurn(t) {
       tools: spans.filter((s) => s.kind === "tool").map((s) => `${s.name} ${fmt(s.end_ms - s.start_ms)}`),
       tts: audioStop != null && t.firstAudio != null ? audioStop - t.firstAudio : null,
       firstAudio,
-      batch,
       interrupted: Boolean(t.interruptedAt),
       typed: Boolean(t.typed),
     },
@@ -129,13 +125,12 @@ export class PipelineView {
   }
 
   _summary() {
-    const xs = this.rows.filter((r) => r.a.stats.firstAudio != null && r.a.stats.batch != null);
+    const xs = this.rows.filter((r) => r.a.stats.firstAudio != null);
     if (!xs.length) return;
     const avg = (k) => xs.reduce((s, r) => s + r.a.stats[k], 0) / xs.length;
     const s = avg("firstAudio");
-    const b = avg("batch");
     this.summary.classList.remove("hidden");
-    this.summary.innerHTML = `Average first audio <strong class="text-emerald-700">${fmt(s)}</strong> streaming vs <strong class="text-rose-700">${fmt(b)}</strong> batch (−${fmt(Math.max(0, b - s))}) • ${xs.length} turn${xs.length > 1 ? "s" : ""}`;
+    this.summary.innerHTML = `Average first audio <strong class="text-emerald-700">${fmt(s)}</strong> • Average turn ${fmt(this.rows.reduce((t, r) => t + r.a.total, 0) / this.rows.length)} • ${this.rows.length} turn${this.rows.length > 1 ? "s" : ""}`;
   }
 
   _row(n, t, a, scale, active) {
@@ -149,7 +144,6 @@ export class PipelineView {
     const st = a.stats;
     const who = t.userText ? `You: “${esc(t.userText.length > 60 ? t.userText.slice(0, 57) + "…" : t.userText)}”${st.typed ? " (typed)" : ""}` : "Call connected (greeting)";
     const chip = (cls, label, v) => (v == null ? "" : `<span class="pipe-chip ${cls}">${label} <b>${v}</b></span>`);
-    const saved = st.batch != null && st.firstAudio != null ? st.batch - st.firstAudio : null;
     return `
       <div class="pipe-grid">
         <p class="text-sm"><span class="font-semibold">Turn ${n}</span>${active ? ' <span class="text-xs font-semibold text-emerald-700">(active)</span>' : ""}</p>
@@ -160,8 +154,7 @@ export class PipelineView {
         </div>
         <p class="pipe-stats">
           ${st.firstAudio != null ? `first audio <b class="text-emerald-700">${fmt(st.firstAudio)}</b>` : "no audio"}
-          ${st.batch != null ? ` · batch ≈ <b class="text-rose-700">${fmt(st.batch)}</b>` : ""}
-          <br><span class="text-slate-500">Turn duration: ${fmt(a.total)}${saved != null && saved > 50 ? ` · saved ${fmt(saved)}` : ""}</span>
+          <br><span class="text-slate-500">Turn duration: ${fmt(a.total)}</span>
         </p>
       </div>
       <p class="pipe-detail">

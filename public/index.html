@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sam's Club · Voice AI Sandbox (demo)</title>
-  <meta name="description" content="Browser-based voice agent sandbox for Sam's Club: Cart Recovery and Order Assistant with Natalie. Fake data." />
+  <meta name="description" content="Browser-based voice agent sandbox for Sam's Club: Cart Recovery with Natalie. Fake data." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1.5 30.5 16 16 30.5 1.5 16z' fill='%230067a0'/%3E%3Cpath d='M16 8.5 23.5 16 16 23.5 8.5 16z' fill='%23fff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -13,25 +13,23 @@
 
   <!-- Header: brand, environment chips, API configuration -->
   <header class="border-b border-slate-200 bg-white">
-    <div class="mx-auto flex max-w-[92rem] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-      <div class="flex flex-wrap items-center gap-3">
-        <svg aria-hidden="true" viewBox="0 0 32 32" class="h-8 w-8"><path d="M16 1.5 30.5 16 16 30.5 1.5 16z" fill="#0067a0"/><path d="M16 8.5 23.5 16 16 23.5 8.5 16z" fill="#fff"/><path d="M16 12.5 19.5 16 16 19.5 12.5 16z" fill="#0067a0"/></svg>
-        <p class="text-lg font-bold tracking-tight text-slate-900">Sam's Club <span aria-hidden="true" class="text-slate-400">•</span> <span class="font-semibold">Voice AI Sandbox</span></p>
-        <span class="chip border-slate-300 bg-slate-50 font-semibold uppercase tracking-wide text-slate-700">Internal dev sandbox</span>
-        <span id="conn-chip" class="chip border-slate-300 bg-slate-50 text-slate-700"><span class="dot bg-slate-400" aria-hidden="true"></span> Connecting…</span>
+    <div class="mx-auto flex max-w-[92rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6 lg:flex-nowrap">
+      <div class="flex min-w-0 items-center gap-3">
+        <svg aria-hidden="true" viewBox="0 0 32 32" class="h-8 w-8 shrink-0"><path d="M16 1.5 30.5 16 16 30.5 1.5 16z" fill="#0067a0"/><path d="M16 8.5 23.5 16 16 23.5 8.5 16z" fill="#fff"/><path d="M16 12.5 19.5 16 16 19.5 12.5 16z" fill="#0067a0"/></svg>
+        <p class="truncate whitespace-nowrap text-lg font-bold tracking-tight text-slate-900">Sam's Club <span aria-hidden="true" class="text-slate-400">•</span> Voice AI Sandbox</p>
+        <span class="chip hidden shrink-0 whitespace-nowrap border-slate-300 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-700 md:inline-flex">Internal dev sandbox</span>
+        <span id="conn-chip" class="chip shrink-0 whitespace-nowrap border-slate-300 bg-slate-50 text-slate-700"><span class="dot bg-slate-400" aria-hidden="true"></span> Connecting…</span>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <span class="chip hidden border-slate-300 bg-white text-slate-700 2xl:inline-flex">
+      <div class="flex shrink-0 items-center gap-2.5">
+        <span class="chip hidden whitespace-nowrap border-slate-300 bg-white text-slate-700 min-[1340px]:inline-flex">
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>
           Headphones recommended • Best in Chrome/Edge
         </span>
-        <button type="button" id="settings-btn" class="flex items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-sm hover:bg-slate-50">
-          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-slate-600" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"/></svg>
-          <span class="flex flex-col leading-tight">
-            <span class="font-semibold text-slate-900">API Configuration</span>
-            <span id="settings-label" class="max-w-[15rem] truncate text-xs text-slate-600">AI settings</span>
-          </span>
-          <span id="key-status" class="chip ml-1 border-slate-200 bg-slate-50 text-slate-700"></span>
+        <button type="button" id="settings-btn" class="flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+          <span class="font-semibold text-slate-900">API Configuration</span>
+          <span id="settings-label" class="sr-only">AI settings</span>
+          <span id="key-status" class="flex items-center gap-1.5 pl-1 font-medium text-slate-700"></span>
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </div>
@@ -39,7 +37,7 @@
   </header>
 
   <main id="main" class="mx-auto max-w-[92rem] px-4 py-4 sm:px-6">
-    <div class="grid grid-cols-1 gap-4 lg:h-[42rem] lg:grid-cols-3">
+    <div class="grid grid-cols-1 gap-4 lg:h-[36rem] lg:grid-cols-3">
 
       <!-- (1) Agents + phone (placeholder) -->
       <nav aria-labelledby="agents-heading" class="panel flex min-h-0 flex-col">
@@ -184,15 +182,6 @@
           <li><span class="legend-dot seg-tts"></span> TTS <span id="legend-tts"></span></li>
           <li><span class="legend-dot bg-sky-400"></span> First audio</li>
         </ul>
-        <details class="mt-2 text-sm text-slate-700">
-          <summary class="cursor-pointer select-none text-slate-600">Why streaming? (time to first audio)</summary>
-          <p class="mt-1 max-w-3xl">
-            Users feel <b>time to first audio</b>. Batch would wait for each stage to finish:
-            ASR → full LLM reply → TTS. Here, each stage starts on the previous stage's <i>first</i> output:
-            ASR streams partials while you speak, the LLM streams sentences, and TTS speaks sentence 1 while the
-            rest are still being generated. In each bar, the LLM's tail shows above the TTS where they overlap.
-          </p>
-        </details>
         <div id="pipeline-axis" class="pipe-grid mt-3 hidden" aria-hidden="true"></div>
         <p id="pipeline-empty" class="mt-4 text-sm text-slate-600">Start a call. Each turn's timeline will appear here, newest first.</p>
         <ol id="pipeline-list" class="mt-1 divide-y divide-slate-100"></ol>

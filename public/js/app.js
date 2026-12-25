@@ -396,6 +396,7 @@ function renderSettingsLabel() {
   }
   els.settingsLabel.textContent += ` · ${voiceLabel(effectiveVoice())}`;
   if (effectiveStt() === "deepgram") els.settingsLabel.textContent += " · Deepgram";
+  els.settingsBtn.title = els.settingsLabel.textContent;
   renderKeyStatus(s, p);
 }
 
@@ -404,7 +405,7 @@ function renderKeyStatus(s, p) {
   const sp = loadSpeechSettings();
   const n = [Boolean(s?.apiKey), Boolean(sp.deepgramKey), Boolean(sp.elevenKey)].filter(Boolean).length;
   const ready = hasUsableLlm();
-  els.keyStatus.innerHTML = `<span class="dot ${ready ? "bg-emerald-500" : "bg-amber-500"}" aria-hidden="true"></span>${ready ? "Ready" : "Setup needed"} · ${n}/3 keys`;
+  els.keyStatus.innerHTML = `<span class="dot ${ready ? "bg-emerald-500" : "bg-amber-500"}" aria-hidden="true"></span><span class="${ready ? "text-emerald-700" : "text-amber-700"}">${ready ? "Ready" : "Setup needed"} (${n}/3)</span>`;
   const v = effectiveVoice();
   const llmName = p ? p.label.replace(/ \(.*\)/, "") : config.server_llm_available ? "server" : "";
   document.getElementById("legend-asr").textContent = `(${effectiveStt() === "deepgram" ? "Deepgram" : "browser"})`;
@@ -610,10 +611,10 @@ async function boot() {
   try {
     [config, agents] = await Promise.all([getJSON("/api/config"), getJSON("/api/agents")]);
     els.connChip.innerHTML = `<span class="dot bg-emerald-500" aria-hidden="true"></span> Connected • ${escapeHtml(location.host)}`;
-    els.connChip.className = "chip border-emerald-300 bg-emerald-50 text-emerald-800";
+    els.connChip.className = "chip shrink-0 whitespace-nowrap border-emerald-300 bg-emerald-50 text-emerald-800";
   } catch (err) {
     els.connChip.innerHTML = '<span class="dot bg-rose-500" aria-hidden="true"></span> Server unreachable';
-    els.connChip.className = "chip border-rose-300 bg-rose-50 text-rose-800";
+    els.connChip.className = "chip shrink-0 whitespace-nowrap border-rose-300 bg-rose-50 text-rose-800";
     els.title.textContent = "Couldn't load agents";
     setBanner(err.message);
     return;

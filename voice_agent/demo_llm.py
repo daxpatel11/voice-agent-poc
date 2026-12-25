@@ -33,13 +33,6 @@ CART_STEP_TOOLS = {1: "get_cart", 2: "get_offer", 8: "place_order"}
 _NEGATIVE = re.compile(r"\b(no|not now|busy|later)\b", re.I)
 _OFF_TOPIC = re.compile(r"\b(weather|football|joke|movie|news|politics)\b", re.I)
 _HUMAN = re.compile(r"\b(human|person|representative|real agent)\b", re.I)
-_COMPLIMENT = re.compile(r"\b(beautiful|amazing|lovely|love your voice|sound great|awesome voice|cute)\b", re.I)
-_DONE = re.compile(r"\b(that'?s it|that'?s all|nothing( else)?|i'?m good|no thanks|nope|all set|done)\b|^\s*no\b", re.I)
-_CHANGE = re.compile(r"\b(actually|instead|change|make it|switch|remove|cancel|scratch that)\b", re.I)
-_REMOVE = re.compile(r"\b(remove|cancel|scratch that|take off|delete)\b", re.I)
-_SUGGEST = re.compile(r"\b(recommend|suggest|goes well|go with|what else|sides?|something|surprise me)\b", re.I)
-_NAME = re.compile(r"\b(?:i'?m|i am|my name is|this is|it'?s|call me|name'?s)\s+([a-z][a-z'-]+)", re.I)
-_NOT_NAMES = {"good", "fine", "great", "okay", "ok", "looking", "here", "just", "not", "doing", "well", "ready"}
 
 
 class ScriptedDemoLLM:
@@ -49,10 +42,8 @@ class ScriptedDemoLLM:
     model = "scripted"
 
     async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
-        system = messages[0]["content"]
-        script = _order_script if "[ask_order]" in system else _cart_script
         context, messages = _strip_call_context(messages)
-        for ev in script(messages, _facts(context)):
+        for ev in _cart_script(messages, _facts(context)):
             yield ev
 
 
@@ -136,188 +127,9 @@ def _num(x: float) -> str:
     return f"{x:.0f}" if float(x).is_integer() else f"{x:.2f}"
 
 
-# ---------------------------------------------------------------- Order Assistant (phase from last question)
-
-Q_NAME = "What's your name?"
-Q_ORDER = "Are you looking to order something today?"
-Q_START = "What can I get started for you?"
-Q_WHICH = "Which one would you like?"
-Q_ELSE = "Anything else with that?"
-Q_ELSE2 = "Anything else for you?"
-Q_ADDON = "Want to add one?"
-Q_FULFIL = "Would you like pickup at the club or delivery?"
-Q_HELP = "Is there anything else I can help with?"
-
-
-def _order_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[LLMEvent]:
-    users = [m["content"] for m in messages if m["role"] == "user"]
-    last_user = (users[-1] if users else "").strip()
-    low = last_user.lower()
-    asked = next((m["content"] for m in reversed(messages) if _said(m)), "")
-    name = _customer_name(users)
-    cart = (facts.get("cart") or {}).get("items") or []
-
-    tool = _last_tool(messages)
-    if tool:
-        return _after_tool(*tool, low=low, customer=name)
-    if not asked:
-        return _say(f"Hey, I'm Natalie from Sam's Club. {Q_NAME}")
-    guard = _common_guards(last_user, _last_question(asked))
-    if guard:
-        return guard
-    thanks = f"Haha, thanks {name}, I appreciate that. " if _COMPLIMENT.search(low) else ""
-
-    if asked.endswith(Q_NAME):
-        return _say(f"Hi {name}! {Q_ORDER}" if name != "there" else f"Nice to meet you! {Q_ORDER}")
-    if asked.endswith(Q_HELP):
-        return _say(f"Thanks {name}, enjoy! Have a great day!", _end("completed"))
-    if asked.endswith(Q_FULFIL):
-        if "pick" in low or "deliver" in low:
-            return _tool("place_order", {"fulfillment": "pickup" if "pick" in low else "delivery"})
-        return _say(f"{thanks}{Q_FULFIL}")
-    if cart and _CHANGE.search(low):
-        if _REMOVE.search(low):
-            return _tool("modify_cart", {"action": "remove", "sku": cart[-1]["sku"]})
-        variant = _variant_word(low)
-        if variant:
-            return _tool("modify_cart", {"action": "update", "sku": cart[-1]["sku"], "variant": variant})
-    m = re.search(r"Nice choice, an? (.+?)\. Would you like", asked)
-    if m:  # answering a variant question: look the product up again (no memory between turns)
-        return _tool("search_products", {"query": f"{m.group(1)} {low}"})
-    if asked.endswith((Q_ELSE, Q_ELSE2, Q_ADDON)) and cart:
-        if _DONE.search(low):
-            return _say(f"{thanks}Sounds good. {Q_FULFIL}".strip())
-        if _SUGGEST.search(low):
-            return _tool("get_recommendations", {"sku": cart[-1]["sku"]})
-    if asked.endswith(Q_ORDER) and not _has_product_words(low):
-        return _say(f"{thanks}{Q_START}" if thanks else f"Great! {Q_START}")
-    if thanks and not _has_product_words(low):
-        return _say(f"{thanks}{_last_question(asked)}")
-    return _tool("search_products", {"query": last_user[:80]})
-
-
-def _after_tool(tool: str, args: dict[str, Any], result: dict[str, Any], *, low: str, customer: str) -> list[LLMEvent]:
-    if tool in ("end_call", "handoff_to_human"):
-        return []
-    if tool == "search_products":
-        low = str(args.get("query") or low).lower()
-        results = result.get("results") or []
-        if not results:
-            return _say("Hmm, I couldn't find that one. We have café pizza, hot dogs, rotisserie chicken, and more. What would you like?")
-        product = _pick(results, low)
-        if not product:
-            names = [r["name"] for r in results[:3]]
-            listed = ", ".join(f"a {n}" for n in names[:-1]) + f", and a {names[-1]}" if len(names) > 2 else " and ".join(f"a {n}" for n in names)
-            return _say(f"Got it. We have {listed}. {Q_WHICH}")
-        variant = _match_variant(product["variants"], low)
-        if variant:
-            return _tool("add_item_to_cart", {"sku": product["sku"], "variant": variant["id"], "quantity": _qty(low)})
-        labels = [v["label"] for v in product["variants"]]
-        return _say(f"Nice choice, a {product['name']}. Would you like {' or '.join(_article(x) for x in labels)}?")
-    if tool == "add_item_to_cart":
-        if not result.get("ok"):
-            return _say("Sorry, which option would you like? " + ", ".join(result.get("options") or []) + ".")
-        line = result["added"]
-        return _say(f"Alright, adding {_phrase(line)}. {Q_ELSE}")
-    if tool == "modify_cart":
-        if not result.get("ok"):
-            return _say(f"Hmm, I couldn't change that. {Q_ELSE2}")
-        if "removed" in result:
-            return _say(f"No problem, I've removed the {result['removed']['short_name']}. {Q_ELSE2}")
-        return _say(f"No problem, I've updated that to {_phrase(result['updated'])}. {Q_ELSE2}")
-    if tool == "get_recommendations":
-        recs = result.get("results") or []
-        if not recs:
-            return _say(f"Sounds good. {Q_FULFIL}")
-        listed = " or a ".join(r["name"] for r in recs[:2])
-        return _say(f"Sure! Members love it with a {listed}. {Q_ADDON}")
-    if tool == "place_order":
-        if not result.get("ok"):
-            return _say(f"Sorry, something went wrong placing that. {Q_FULFIL}")
-        count = sum(int(x.split(" x ", 1)[0]) for x in result["items"])
-        items = "one item" if count == 1 else f"{count} items"
-        return _say(
-            f"You're all set, {customer}! That's {items} for ${result['total']:.2f}, {result['delivery_estimate']}. "
-            f"You'll pay in the app. {Q_HELP}"
-        )
-    return _say(Q_ELSE2)
-
-
-def _customer_name(users: list[str]) -> str:
-    for u in users[:3]:
-        m = _NAME.search(u)
-        if m and m.group(1).lower() not in _NOT_NAMES:
-            return m.group(1).capitalize()
-    if users and re.fullmatch(r"[A-Za-z'-]{2,20}[.!]?", users[0].strip()):
-        return users[0].strip().rstrip(".!").capitalize()
-    return "there"
-
-
 def _said(m: dict[str, Any]) -> bool:
     """A completed assistant reply from an earlier turn (not this turn's hold phrase before a tool call)."""
     return m["role"] == "assistant" and bool(m.get("content")) and not m.get("tool_calls")
-
-
-def _last_question(text: str) -> str:
-    parts = re.findall(r"[^.!?]*\?", text)
-    return parts[-1].strip() if parts else ""
-
-
-_GENERIC = {"pizza", "drink", "water", "coffee", "chicken", "towels", "paper", "the", "a", "one"}
-
-
-def _has_product_words(low: str) -> bool:
-    return bool(re.search(r"\b(pizza|hot ?dog|drink|soda|water|coffee|chicken|churro|salad|rolls|towels|food|lunch|dinner)\b", low))
-
-
-def _pick(results: list[dict[str, Any]], low: str) -> dict[str, Any] | None:
-    if len(results) == 1:
-        return results[0]
-    hits = [r for r in results if any(w in low for w in r["name"].lower().split() if w not in _GENERIC)]
-    return hits[0] if len(hits) == 1 else None
-
-
-def _match_variant(variants: list[dict[str, Any]], low: str) -> dict[str, Any] | None:
-    if len(variants) == 1:
-        return variants[0]
-    for v in variants:
-        keys = {v["id"].lower(), v["label"].split()[0].lower(), v["label"].split("-")[0].lower()}
-        if any(re.search(rf"\b{re.escape(k)}\b", low) for k in keys if k):
-            return v
-    return None
-
-
-def _variant_word(low: str) -> str | None:
-    for w in ("whole", "slice", "large", "regular", "40", "24", "3", "2", "15", "12"):
-        if re.search(rf"\b{w}\b", low):
-            return w
-    return None
-
-
-def _qty(low: str) -> int:
-    m = re.search(r"\b(two|three|four|2|3|4)\b(?![- ]?(?:pound|pack|roll|lb|count|inch))", low)
-    if not m:
-        return 1
-    return {"two": 2, "three": 3, "four": 4}.get(m.group(1)) or int(m.group(1))
-
-
-def _article(label: str) -> str:
-    return f"a {label}"
-
-
-def _phrase(line: dict[str, Any]) -> str:
-    name, label = line["short_name"], line["name"].split("(", 1)[-1].rstrip(")") if "(" in line["name"] else ""
-    qty = line["quantity"]
-    if qty > 1:
-        return f"{qty} of the {label + ' ' if label and label != 'whole chicken' else ''}{name}"
-    lead = "a"
-    if not label or label.startswith("whole chicken") or label == "regular" and line["sku"] in ("SC-CAFE-HOTDOG", "SC-CAFE-CHURRO", "MM-CAESAR-SALAD"):
-        return f"{lead} {name}"
-    if label.startswith("whole"):
-        return f"{lead} whole {name}"
-    if label in ("regular", "large") or label.endswith("count"):
-        return f"{lead} {label} {name}"
-    return f"{lead} {label} of {name}"
 
 
 def _strip_call_context(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:

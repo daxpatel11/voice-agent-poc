@@ -73,19 +73,6 @@ def test_never_collects_card_details(client):
     assert re.search(r"app|share|card", reply, re.I)
 
 
-def test_order_assistant_takes_and_changes_an_order(client):
-    c = Conversation(client, agent_id="order-assistant")
-    tools = run(
-        c,
-        ["Hi, I'm Sam", "Yes", "Can I get some pizza?", "Pepperoni please", "Just a slice", "Actually make it a whole pizza",
-         "That's all", "Pickup please"],
-    )
-    assert {"search_products", "add_item_to_cart", "place_order"} <= set(tools)
-    order = c.state["orders"][0]
-    assert order["fulfillment"] == "pickup"
-    assert any("pepperoni" in i and "whole" in i for i in order["items"]), order["items"]
-
-
 def test_stays_in_english(client):
     c = Conversation(client)
     run(c, ["Can you speak Spanish instead?"])
