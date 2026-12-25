@@ -168,6 +168,7 @@ Unknown tool names fail at startup.
 
 - **Opt-out** ("stop calling", "opt out", "don't call me again"…) is handled deterministically before the LLM. The call ends politely.
 - **No pressure**: if the member declines, wants to order on their own, or says later, Natalie stops the walkthrough, thanks them, says she looks forward to their next shopping trip and ends the call (`end_call` reason `self_serve` / `not_now`). At most one gentle reminder of the benefit, and no invented urgency or deadlines.
+- **Tone**: a friendly associate, not a script: answer what was asked first, don't repeat the same question or sentence, vary wording, use the member's name sparingly, no hype words (`TONE` section in `voice_agent/prompt.py`).
 - **Graceful close**: before hanging up, Natalie asks "Is there anything else I can help you with today?" and ends only when the member says no (goodbye and `end_call` in the same reply). She skips the question on opt-out, when the member is busy or has to go, or already said goodbye. Unclear or garbled replies get a short clarifying question, never a hang-up.
 - **Card data** (card numbers, CVV, one-time codes) is redacted before it reaches the LLM. Natalie asks the member to pay in the app instead.
 - **English only**: asked for another language, Natalie politely says she can only speak English for now.
