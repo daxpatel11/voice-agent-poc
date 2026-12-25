@@ -332,6 +332,31 @@ def _keyless_page(browser, keyless_url):
     return ctx, pg
 
 
+def test_slow_reply_gets_one_filler_but_greeting_does_not(browser, keyless_url):
+    import time
+
+    ctx, page = _keyless_page(browser, keyless_url)
+    calls = []
+
+    def slow_turn(route):
+        calls.append(1)
+        if len(calls) == 2:
+            time.sleep(2)  # the LLM is slow on the user's turn
+        route.fulfill(status=200, content_type="text/event-stream", body=FAKE_TURN_BODY)
+
+    page.route("**/api/agents/*/turn", slow_turn)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    wait_listening(page)
+    greeting = page.evaluate("window.__spoken.map(s => s.text)")
+    assert greeting == ["Hello from your key.", "How can I help?"]  # no filler before the greeting
+    say(page, "what is in my cart")
+    page.wait_for_function("() => window.__spoken.length >= 5")
+    spoken = page.evaluate("window.__spoken.map(s => s.text)")[2:]
+    assert spoken[0] in ["Let me see.", "One sec.", "Hmm, let me check.", "Just a moment."]
+    assert spoken[1:] == ["Hello from your key.", "How can I help?"]
+    ctx.close()
+
+
 def test_keyless_server_defaults_to_scripted_demo_and_browser_speech(browser, keyless_url):
     ctx, page = _keyless_page(browser, keyless_url)
     seen = {}

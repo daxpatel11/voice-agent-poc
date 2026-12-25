@@ -5,7 +5,7 @@ import json
 import pytest
 
 from voice_agent.llm import FakeLLM, LLMError, TextDelta, ToolCall
-from voice_agent.turn import Message, new_state, run_turn
+from voice_agent.turn import HOLD_PHRASES, Message, new_state, pick_hold_phrase, run_turn
 
 
 async def collect(agent, repo, llm, user_text="", history=None, state=None):
@@ -44,8 +44,20 @@ async def test_tool_round_trip_feeds_result_back_and_caches_fact(agent, repo):
 
     assert '"total": 449.98' in build_call_context(agent, state)  # next turn's prompt carries the cart
     # The hold phrase covers the tool + second LLM round; the model sees it as already said.
-    assert [e["text"] for e in of(events, "sentence")] == ["Let me look that up.", "You left a TV in your cart.", "Want a deal?"]
-    assert second[-2]["content"] == "Let me look that up."
+    hold, *reply = [e["text"] for e in of(events, "sentence")]
+    assert hold in HOLD_PHRASES["get_cart"] and reply == ["You left a TV in your cart.", "Want a deal?"]
+    assert second[-2]["content"] == hold
+
+
+def test_hold_phrases_vary_and_dont_repeat_within_a_call():
+    said: list[Message] = []
+    picked = []
+    for _ in range(3):
+        phrase = pick_hold_phrase("get_cart", said)
+        picked.append(phrase)
+        said += [Message(role="user", content="ok"), Message(role="assistant", content=f"{phrase} Here it is.")]
+    assert sorted(picked) == sorted(HOLD_PHRASES["get_cart"])
+    assert pick_hold_phrase("end_call", said) is None
 
 
 async def test_no_hold_phrase_on_opening_turn_or_when_model_speaks_first(agent, repo):

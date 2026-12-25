@@ -28,17 +28,29 @@ MAX_TURNS_PER_CALL = 60
 
 # Spoken while a tool runs and the LLM's next round is pending, so the caller doesn't hear dead air.
 # Only used when the model called a tool before saying anything this turn.
-HOLD_PHRASES = {
-    "search_products": "Let me check.",
-    "get_recommendations": "Let me check.",
-    "get_cart": "Let me look that up.",
-    "get_offer": "Let me look that up.",
-    "get_payment_due": "Let me look that up.",
-    "add_item_to_cart": "Got it.",
-    "modify_cart": "Got it.",
-    "place_order": "One moment.",
-    "book_slot": "One moment.",
+# Spoken while a tool runs (only if the model said nothing first this round), so the caller never hears dead
+# air. Several natural options per tool; pick_hold_phrase avoids repeating one already said in this call.
+HOLD_PHRASES: dict[str, tuple[str, ...]] = {
+    "get_cart": ("Let me pull up your cart.", "One sec, I'm opening your cart.", "Let me take a quick look at your cart."),
+    "get_offer": ("Let me see what I can do on the price.", "One moment, I'm checking the offers on that.", "Let me check for a better deal."),
+    "get_payment_due": ("Let me pull up your account.", "One moment, I'm checking your balance."),
+    "place_order": ("Okay, placing that now.", "Alright, putting that order through.", "One moment while I place that."),
+    "book_slot": ("Let me lock that in.", "One sec, I'm booking that slot.", "Okay, reserving that for you."),
+    "search_products": ("Let me check.", "One sec, let me look."),
+    "get_recommendations": ("Let me check.", "One sec, let me look."),
+    "add_item_to_cart": ("Got it.", "Sure, adding that."),
+    "modify_cart": ("Got it.", "Sure, updating that."),
 }
+
+
+def pick_hold_phrase(tool: str, history: list[Message]) -> str | None:
+    """A hold phrase for `tool` that the caller hasn't heard yet this call (falls back to reusing one)."""
+    options = HOLD_PHRASES.get(tool)
+    if not options:
+        return None
+    said = " ".join(m.content for m in history if m.role == "assistant")
+    fresh = [p for p in options if p not in said] or list(options)
+    return fresh[len(history) % len(fresh)]
 
 CANNED = {
     "opt_out": {
@@ -191,7 +203,7 @@ async def run_turn(
                     reply_parts.append(round_text.strip())
                 if not calls:
                     break
-                hold = HOLD_PHRASES.get(calls[0].name) if user_text and first_sentence_ms is None else None
+                hold = pick_hold_phrase(calls[0].name, history) if user_text and first_sentence_ms is None else None
                 if hold:
                     first_sentence_ms = (time.perf_counter() - t0) * 1000
                     spans.append({"kind": "guard", "name": f"hold phrase while {calls[0].name} runs", "start_ms": ms(), "end_ms": ms()})

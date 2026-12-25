@@ -4,6 +4,9 @@
 //   (OpenAI/ElevenLabs voices) a local voice-activity detector stops playback ~200 ms into the user's speech;
 //   if no words follow it was a cough/noise and the agent resumes. Real interruptions are recorded in the
 //   history as "[interrupted by user at mm:ss]" so the LLM knows what was heard.
+// Fillers: if the reply is slow (nothing spoken FILLER_AFTER_MS after the user stopped), say a short
+//   "Let me see." like a person would. Never on the greeting, at most once per turn, not on back-to-back turns,
+//   and not counted as "first audio" in the pipeline timings. (Tool-call hold phrases come from the server.)
 // The browser owns the transcript (history) and the signed call-state token; the server keeps nothing.
 
 import { streamTurn, ApiError } from "./api.js";
@@ -14,6 +17,8 @@ const STT_EOT_FALLBACK_MS = 1500; // streaming STT decides end of turn; this onl
 const FALSE_BARGE_MS = 1500;      // VAD stopped the agent but no words followed: resume speaking
 const STALE_PARTIAL_MS = 2200;    // partial with no final for this long is treated as final
 const PREV_TURN_WAIT_MS = 4000;   // wait for the previous stream (to get its state token) before sending
+const FILLER_AFTER_MS = 1200;     // reply still silent this long after the turn was sent: say a filler
+const FILLERS = ["Let me see.", "One sec.", "Hmm, let me check.", "Just a moment."];
 
 const now = () => performance.now();
 
@@ -77,6 +82,9 @@ export class VoiceSession {
     this._uttStartAt = null;   // first partial/final of the user's utterance (ASR streaming starts)
     this._lastFinalAt = null;  // last final ASR result (≈ user stopped speaking)
     this._timing = null;       // the turn being measured
+    this._fillerTimer = null;
+    this._lastFillerSeq = -10;
+    this._lastFiller = null;
   }
 
   get locale() {
@@ -291,6 +299,7 @@ export class VoiceSession {
 
     const body = { history: this.history.slice(0, userText ? -1 : undefined), state: this.token, user_text: userText };
     this._abort = new AbortController();
+    this._armFiller(seq, userText);
     this._inflight = streamTurn(this.agent.id, body, {
       signal: this._abort.signal,
       accessCode: this.getAccessCode?.(),
@@ -303,6 +312,7 @@ export class VoiceSession {
         this.ui.onError(err.message || "Network error");
       })
       .finally(() => {
+        clearTimeout(this._fillerTimer);
         this._streamDone = true;
         this._finishTurnIfIdle();
       });
@@ -320,6 +330,7 @@ export class VoiceSession {
     }
     switch (ev.type) {
       case "sentence":
+        clearTimeout(this._fillerTimer);
         if (this._interrupted || this.paused || !this.tts.supported) {
           // Not spoken (user barged in / paused / no TTS): still show it so nothing is lost.
           if (!this._interrupted) this._showSentence(seq, ev);
@@ -359,6 +370,22 @@ export class VoiceSession {
     }
   }
 
+  /** Schedule a filler for a slow reply to the user's turn (see FILLERS at the top). */
+  _armFiller(seq, userText) {
+    clearTimeout(this._fillerTimer);
+    if (!userText || !this.tts.supported || seq - this._lastFillerSeq <= 1) return;
+    this._fillerTimer = setTimeout(() => {
+      if (seq !== this._turnSeq || this._streamDone || this.paused || this.ended || this._interrupted) return;
+      if (this._agentAudible() || this._held || this._spokenThisTurn.length) return;
+      const options = FILLERS.filter((f) => f !== this._lastFiller);
+      const text = options[Math.floor(Math.random() * options.length)];
+      this._lastFillerSeq = seq;
+      this._lastFiller = text;
+      this._queue.push({ seq, text, locale: this.locale, filler: true });
+      this._pump();
+    }, FILLER_AFTER_MS);
+  }
+
   _showSentence(seq, ev) {
     this._spokenThisTurn.push(ev.text);
     norm(ev.text).forEach((w) => this._recentAgentWords.add(w));
@@ -375,7 +402,8 @@ export class VoiceSession {
     const t = this._timing?.seq === item.seq ? this._timing : null;
     await this.tts.speak(item.text, item.locale, {
       onStart: () => {
-        if (t) t.firstAudio ??= now();
+        if (t && item.filler) t.fillerAudio ??= now();
+        else if (t) t.firstAudio ??= now();
         item.started = true;
         if (!item.shown) {
           item.shown = true; // a sentence resumed after a false interruption isn't shown twice
@@ -392,6 +420,7 @@ export class VoiceSession {
 
   _stopSpeaking() {
     clearTimeout(this._holdTimer);
+    clearTimeout(this._fillerTimer);
     this._held = null;
     this._queue = [];
     this._speakingNow = null;

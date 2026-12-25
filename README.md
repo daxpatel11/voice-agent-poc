@@ -148,7 +148,8 @@ Open **Connectors** and paste a Deepgram key (speech-to-text: Nova-3) and an Ele
 - **TTS:** Deepgram Aura-2 (same Deepgram key; Thalia is the default) or ElevenLabs. Either way it's a WebSocket per sentence, PCM played through Web Audio. The next sentence is prefetched.
 - **Barge-in:** a local VAD on the echo-cancelled mic stops the agent within about 200 ms. If no words follow within 1.5 s, it was a false interruption and the agent resumes.
 - **Interruptions are recorded:** the transcript shows `✋ Interrupted by user at mm:ss`, and the agent's turn in history becomes `<what was actually spoken> … [interrupted by user at mm:ss]`, so the LLM knows where it was cut off.
-- **Hold phrases:** "Let me check." / "One moment." are spoken while a tool runs.
+- **Hold phrases (server):** while a tool runs, a tool-specific phrase is spoken ("Let me pull up your cart.", "Okay, placing that now."). Each tool has several, and none repeats within a call. They are recorded in the history, so the LLM knows they were said.
+- **Slow-reply filler (browser):** if nothing has been spoken 1.2 s after the user stops, the agent says "Let me see." / "One sec." This never happens on the greeting, at most once per turn and never on back-to-back turns, and it doesn't count toward "first audio" in the pipeline.
 - **Fallbacks:** if Deepgram fails, the app uses browser speech recognition; if ElevenLabs fails, it uses the browser voice. A banner says so.
 - **Shared demos:** browser-held vendor keys suit a personal POC only. For a shared demo, mint short-lived tokens on the server.
 
