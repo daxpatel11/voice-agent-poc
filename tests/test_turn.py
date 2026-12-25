@@ -82,7 +82,7 @@ async def test_not_now_closes_politely_and_ends_call_without_extra_round(agent, 
     assert len(llm.calls) == 1
 
 
-async def test_end_call_happens_once_and_the_goodbye_round_gets_no_tools(agent, repo):
+async def test_end_call_happens_once_and_the_goodbye_round_keeps_tools(agent, repo):
     class Recording(FakeLLM):
         tools_seen: list = []
 
@@ -97,7 +97,18 @@ async def test_end_call_happens_once_and_the_goodbye_round_gets_no_tools(agent, 
     events, state = await collect(agent, repo, llm, "No. I will do it myself.")
     assert [e["name"] for e in of(events, "tool")] == ["end_call"]
     assert state.ended and state.end_reason == "self_serve"
-    assert llm.tools_seen[0] > 0 and llm.tools_seen[1] == 0
+    # Tools stay in the request: Sarvam rejects tool-call history without tools (HTTP 400).
+    assert llm.tools_seen[0] > 0 and llm.tools_seen[1] == llm.tools_seen[0]
+    assert len(llm.calls) == 2  # the extra end_call was ignored, no third round
+    assert [e["text"] for e in of(events, "sentence")] == ["Totally fair.", "Thanks, and have a great day!"]
+
+
+async def test_failed_goodbye_round_still_says_goodbye(agent, repo):
+    llm = FakeLLM([[ToolCall("c1", "end_call", '{"reason":"self_serve"}')]])  # goodbye round fails
+    events, state = await collect(agent, repo, llm, "No, that's all. Thanks!")
+    assert state.ended and state.end_reason == "self_serve"
+    spoken = " ".join(e["text"] for e in of(events, "sentence"))
+    assert "Have a great day" in spoken and "say that again" not in spoken
 
 
 def test_prompt_and_script_forbid_pushing_after_the_customer_declines(agent):

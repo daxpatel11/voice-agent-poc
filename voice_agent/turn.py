@@ -62,6 +62,10 @@ CANNED = {
         "en": "We've been talking for a while, so I'll let you go. A colleague can help you anytime. Goodbye!",
         "hi": "हमारी बात काफ़ी देर से हो रही है, मैं आपको अब छोड़ती हूँ। कोई भी मदद चाहिए तो हमें कॉल करें। धन्यवाद!",
     },
+    "goodbye": {
+        "en": "Alright then! Thanks so much for your time. If you need anything, feel free to call us back. Have a great day!",
+        "hi": "ठीक है! आपके समय के लिए बहुत धन्यवाद। कोई भी मदद चाहिए तो हमें फिर से कॉल करें। आपका दिन शुभ हो!",
+    },
     "llm_error": {
         "en": "Sorry, I'm having a little trouble on my end. Could you say that again?",
         "hi": "माफ़ कीजिए, मेरी तरफ़ थोड़ी दिक्कत आ रही है। क्या आप फिर से बोल सकते हैं?",
@@ -205,8 +209,10 @@ async def run_turn(
                 calls: list[ToolCall] = []
                 span: dict[str, Any] = {"kind": "llm", "name": f"LLM round {sum(sp['kind'] == 'llm' for sp in spans) + 1}", "start_ms": ms(), "first_token_ms": None}
                 spans.append(span)
-                # After end_call the model may only say goodbye: no tools, so it can't end the call twice.
-                async for ev in llm.stream(messages, [] if state.ended else tool_schemas):
+                # Tools are always sent: providers (e.g. Sarvam) reject a history with tool calls but no tools (HTTP 400).
+                # After end_call the model may only say goodbye; any further tool calls are ignored below.
+                ended_before_round = state.ended
+                async for ev in llm.stream(messages, tool_schemas):
                     if span["first_token_ms"] is None:
                         span["first_token_ms"] = ms()
                     if isinstance(ev, TextDelta):
@@ -232,7 +238,7 @@ async def run_turn(
                 round_text = strip_interrupt_marker(round_text)
                 if round_text:
                     reply_parts.append(round_text)
-                if not calls:
+                if not calls or ended_before_round:
                     break
                 hold = pick_hold_phrase(calls[0].name, history) if user_text and first_sentence_ms is None else None
                 if hold:
@@ -283,7 +289,7 @@ async def run_turn(
             )
             yield _llm_error_event(exc)
             if not reply_parts:
-                yield canned("llm_error")
+                yield canned("goodbye" if state.ended else "llm_error")
 
     reply = " ".join(reply_parts)
     if reply:
