@@ -108,6 +108,19 @@ def _sse(event: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
 
 
+# Unversioned UI files: browsers must revalidate (cheap 304 via ETag) so a new deploy never mixes new HTML with stale CSS/JS.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatingStaticFiles(StaticFiles):
+    """Serves public/ with Cache-Control: no-cache (the same policy vercel.json sets on the CDN)."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Voice Agent POC", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
@@ -213,8 +226,8 @@ def create_app() -> FastAPI:
 
         @app.get("/", include_in_schema=False)
         def index() -> FileResponse:
-            return FileResponse(public_dir / "index.html")
+            return FileResponse(public_dir / "index.html", headers=REVALIDATE)
 
-        app.mount("/", StaticFiles(directory=public_dir), name="static")
+        app.mount("/", RevalidatingStaticFiles(directory=public_dir), name="static")
 
     return app

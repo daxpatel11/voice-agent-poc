@@ -168,6 +168,10 @@ export class PipelineView {
         <span>${who}</span>${st.interrupted ? ' <span class="pipe-chip seg-guard-chip">barge-in</span>' : ""}
         ${t.server?.trace_id ? `<code class="text-[11px] text-slate-500" title="Trace ID (matches the server log line)">${esc(t.server.trace_id)}</code>` : ""}
         ${t.stt || t.tts ? `<span class="text-slate-500">${[t.stt && `ASR (${esc(t.stt)})`, t.tts && `TTS (${esc(t.tts)})`].filter(Boolean).join(" · ")}</span>` : ""}
+      </p>
+      <details class="pipe-detail">
+        <summary class="cursor-pointer select-none text-slate-600">Stage timings</summary>
+        <p class="mt-1 flex flex-wrap gap-1.5">
         ${chip("chip-asr", "ASR (streaming)", st.asr != null ? fmt(st.asr) : null)}
         ${chip("chip-endpoint", "endpoint", st.endpoint != null ? fmt(st.endpoint) : null)}
         ${chip("chip-llm", "LLM first token", st.firstToken != null ? fmt(st.firstToken) : null)}
@@ -176,6 +180,7 @@ export class PipelineView {
         ${st.tools.map((x) => chip("chip-tool", "tool", esc(x))).join("")}
         ${chip("chip-tts", "TTS speaking", st.tts != null ? fmt(st.tts) : null)}
         ${chip("chip-net", "network", st.network != null ? fmt(st.network) : null)}
-      </p>`;
+        </p>
+      </details>`;
   }
 }

@@ -24,6 +24,12 @@ def test_health_and_agent_listing(client):
     assert client.get("/api/agents/nope").status_code == 404
 
 
+def test_ui_files_are_revalidated_so_deploys_never_mix_old_css_with_new_html(client):
+    for path in ("/", "/styles.css", "/js/app.js"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
 def test_yes_path_completes_checkout_and_places_fake_order(client):
     c = Conversation(client)
     assert "Natalie from Sam's Club" in c.say()

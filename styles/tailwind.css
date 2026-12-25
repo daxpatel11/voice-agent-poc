@@ -71,6 +71,7 @@
   .pipe-gridline { @apply absolute bottom-0 top-0 w-px bg-slate-200; }
   .pipe-stats { @apply text-right text-xs tabular-nums text-slate-700; }
   .pipe-detail { @apply mt-1 flex flex-wrap items-center gap-1.5 pl-[7.75rem] text-xs text-slate-600; }
+  details.pipe-detail { @apply block; }
   .seg { @apply absolute top-0 flex h-7 items-center justify-center overflow-hidden rounded px-1 text-[10.5px] font-semibold text-white; }
   .seg.seg-low { @apply top-[35%] h-[65%]; }
   .seg-label { @apply truncate; }
