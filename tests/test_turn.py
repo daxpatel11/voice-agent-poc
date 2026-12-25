@@ -108,6 +108,29 @@ def test_prompt_and_script_forbid_pushing_after_the_customer_declines(agent):
     assert "Don't re-pitch the offer" in prompt and "self_serve" in prompt
 
 
+async def test_interrupt_marker_never_reaches_the_llm_or_the_speaker(agent, repo):
+    # The browser marks cut-off replies; the model must not see it in its own messages (it starts imitating it).
+    history = [
+        Message(role="assistant", content="It's fifty dollars off. Would you like to order? … [interrupted by user at 01:34]"),
+    ]
+    llm = FakeLLM([[TextDelta("Yes, I'm here. Want to go ahead? … [interrupted by user at 01:48]")]])
+    events, _ = await collect(agent, repo, llm, "Hey. Are you there?", history=history)
+    messages = llm.calls[0]
+    assert messages[1] == {"role": "assistant", "content": "It's fifty dollars off. Would you like to order?"}
+    assert 'they only heard: "It\'s fifty dollars off. Would you like to order?"' in messages[-1]["content"]
+    assert "interrupted" not in json.dumps(messages[:-1])
+    assert [e["text"] for e in of(events, "sentence")] == ["Yes, I'm here.", "Want to go ahead?"]
+    assert events[-1]["reply"] == "Yes, I'm here. Want to go ahead?"
+
+
+def test_prompt_asks_to_clarify_garbled_replies_before_ending(agent):
+    from voice_agent.prompt import build_system_prompt
+
+    prompt = build_system_prompt(agent)
+    assert "clarifying question instead of guessing or ending the call" in prompt
+    assert "interrupted by user" not in prompt
+
+
 async def test_opt_out_is_deterministic_and_never_calls_llm(agent, repo):
     llm = FakeLLM([])
     events, state = await collect(agent, repo, llm, "please stop calling me")

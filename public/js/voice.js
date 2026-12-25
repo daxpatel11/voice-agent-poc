@@ -4,6 +4,8 @@
 //   (OpenAI/ElevenLabs voices) a local voice-activity detector stops playback ~200 ms into the user's speech;
 //   if no words follow it was a cough/noise and the agent resumes. Real interruptions are recorded in the
 //   history as "[interrupted by user at mm:ss]" so the LLM knows what was heard.
+//   Backchannels ("okay", "yeah", "mm-hmm") said over the agent don't interrupt her, like on a real call.
+//   If her last sentence was a question, the backchannel is sent as the answer once she finishes.
 // Fillers: if the reply is slow (nothing spoken FILLER_AFTER_MS after the user stopped), say a short
 //   "Let me see." like a person would. Never on the greeting, at most once per turn, not on back-to-back turns,
 //   and not counted as "first audio" in the pipeline timings. (Tool-call hold phrases come from the server.)
@@ -23,7 +25,17 @@ const FILLERS = ["Let me see.", "One sec.", "Hmm, let me check.", "Just a moment
 
 const now = () => performance.now();
 
+const BACKCHANNEL = new Set(["ok", "okay", "yeah", "yea", "yes", "yep", "yup", "sure", "right", "alright", "cool",
+  "uh", "huh", "um", "uhm", "mm", "hmm", "mhm", "mmhmm", "hm", "ah", "oh", "got", "it", "i", "see", "gotcha", "great", "fine"]);
+const MAX_BACKCHANNEL_WORDS = 3;
+
 const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+
+/** "okay", "yeah yeah", "mm-hmm", "got it": acknowledgement only, no request or new information. */
+export const isBackchannel = (text) => {
+  const words = norm(text.replace(/-/g, ""));
+  return words.length > 0 && words.length <= MAX_BACKCHANNEL_WORDS && words.every((w) => BACKCHANNEL.has(w));
+};
 
 /** The call loop for one call: listens (STT), decides end of speech, sends the turn to the server,
  * speaks streamed sentences (TTS), handles barge-in, pause/resume and the transcript/history. */
@@ -88,6 +100,7 @@ export class VoiceSession {
     this._fillerTimer = null;
     this._lastFillerSeq = -10;
     this._lastFiller = null;
+    this._backchannel = ""; // acknowledgement heard over the agent; may answer her question once she finishes
   }
 
   get locale() {
@@ -189,12 +202,22 @@ export class VoiceSession {
     return this._segEcho;
   }
 
+  /** The agent is talking (or paused by the VAD pending confirmation of a real interruption). */
+  _overAgent() {
+    return this._agentAudible() || Boolean(this._held);
+  }
+
   _agentAudible() {
     return Boolean(this._speakingNow) || this._queue.length > 0;
   }
 
   _onPartial(text) {
     if (this.paused || this.muted || this.ended || this._isEcho(text)) return;
+    if (this._overAgent() && !this._utterance && isBackchannel(text)) {
+      clearTimeout(this._staleTimer);
+      this._staleTimer = setTimeout(() => this._onFinal(text), STALE_PARTIAL_MS);
+      return;
+    }
     this._uttStartAt ??= now();
     this._bargeIn();
     this._partial = text;
@@ -208,6 +231,14 @@ export class VoiceSession {
     const echo = !text || this._isEcho(text);
     this._segEcho = null;
     if (this.paused || this.muted || this.ended || echo) return;
+    if (this._overAgent() && !this._utterance && isBackchannel(text)) {
+      clearTimeout(this._staleTimer);
+      this._partial = "";
+      this._backchannel = text;
+      if (this._held) this._resumeHeld(); // the VAD paused her for an "okay": carry on right away
+      return;
+    }
+    this._backchannel = "";
     this._uttStartAt ??= now();
     this._lastFinalAt = now();
     this._bargeIn();
@@ -222,6 +253,7 @@ export class VoiceSession {
   /** The STT service says the user finished their turn (Deepgram speech_final / UtteranceEnd). */
   _onEndOfTurn() {
     if (this.paused || this.muted || this.ended) return;
+    if (!this._utterance && this._partial && this._overAgent() && isBackchannel(this._partial)) return;
     if (!this._utterance && this._partial) this._onFinal(this._partial); // UtteranceEnd without a final
     if (this._utterance) this._endpoint();
   }
@@ -291,6 +323,7 @@ export class VoiceSession {
       this.ui.onUserFinal(userText);
       this.history.push({ role: "user", content: userText });
     }
+    this._backchannel = "";
     this._interrupted = false;
     this._interruptAt = null;
     this._spokenThisTurn = [];
@@ -452,6 +485,10 @@ export class VoiceSession {
       return;
     }
     if (!this.paused && !this.ended) this._setStatus("listening");
+    const ack = this._backchannel;
+    this._backchannel = "";
+    const asked = this.history.at(-1)?.role === "assistant" && this.history.at(-1).content.trim().endsWith("?");
+    if (ack && asked && !this.paused && !this.ended && !this._utterance) this._sendTurn(ack);
   }
 
   _setStatus(status) {

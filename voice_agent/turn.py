@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import time
 from typing import Any, AsyncIterator, Literal
@@ -96,14 +97,30 @@ def new_state(agent: AgentConfig) -> CallState:
     return CallState(agent_id=agent.id, customer_id=agent.customer_id, language=agent.default_language)
 
 
-def _sanitize_history(history: list[Message]) -> list[dict[str, str]]:
+# The browser marks replies the customer cut off: "<what was heard> … [interrupted by user at 01:34]".
+# The marker must never reach the LLM inside its own messages, or it learns to write (and speak) it.
+INTERRUPT_MARKER = re.compile(r"\s*…?\s*\[\s*interrupted by (?:the )?user[^\]]*\]?", re.IGNORECASE)
+
+
+def strip_interrupt_marker(text: str) -> str:
+    return INTERRUPT_MARKER.sub("", text).strip()
+
+
+def _sanitize_history(history: list[Message]) -> tuple[list[dict[str, str]], str | None]:
+    """Returns (messages for the LLM, what the customer heard if the last reply was cut off)."""
     out = []
+    cut_off: str | None = None
     for m in history[-MAX_HISTORY_MESSAGES:]:
         content = m.content[:MAX_MESSAGE_CHARS]
         if m.role == "user":
             content, _ = redact_payment_data(content)
-        out.append({"role": m.role, "content": content})
-    return out
+        else:
+            clean = strip_interrupt_marker(content)
+            cut_off = clean if clean != content.strip() else None
+            content = clean
+        if content:
+            out.append({"role": m.role, "content": content})
+    return out, cut_off
 
 
 def _sentence_event(text: str, state: CallState, agent: AgentConfig) -> dict[str, Any]:
@@ -168,10 +185,16 @@ async def run_turn(
             notes.append("The call just connected. Start with step 1 of the script.")
         tools = tools_for(agent.tools)
         tool_schemas = [t.schema() for t in tools.values()]
+        past, cut_off = _sanitize_history(history)
+        if cut_off is not None:
+            notes.append(
+                "The customer talked over your last reply, so they only heard: "
+                f"\"{cut_off}\". Answer what they just said; don't repeat the whole reply."
+            )
         # Static system prompt + append-only history first, per-turn context last: keeps the prefix cacheable.
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt(agent)},
-            *_sanitize_history(history),
+            *past,
             {"role": "user", "content": with_call_context(build_call_context(agent, state, notes), user_text)},
         ]
         ctx = ToolContext(repo=repo, state=state)
@@ -189,19 +212,26 @@ async def run_turn(
                     if isinstance(ev, TextDelta):
                         round_text += ev.text
                         for sentence in splitter.feed(ev.text):
+                            sentence = strip_interrupt_marker(sentence)
+                            if not sentence:
+                                continue
                             if first_sentence_ms is None:
                                 first_sentence_ms = (time.perf_counter() - t0) * 1000
                             yield _sentence_event(sentence, state, agent)
                     elif isinstance(ev, ToolCall):
                         calls.append(ev)
                 for sentence in splitter.flush():
+                    sentence = strip_interrupt_marker(sentence)
+                    if not sentence:
+                        continue
                     if first_sentence_ms is None:
                         first_sentence_ms = (time.perf_counter() - t0) * 1000
                     yield _sentence_event(sentence, state, agent)
                 span["end_ms"] = ms()
                 span["tool_calls"] = [c.name for c in calls]
-                if round_text.strip():
-                    reply_parts.append(round_text.strip())
+                round_text = strip_interrupt_marker(round_text)
+                if round_text:
+                    reply_parts.append(round_text)
                 if not calls:
                     break
                 hold = pick_hold_phrase(calls[0].name, history) if user_text and first_sentence_ms is None else None

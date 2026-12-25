@@ -602,6 +602,29 @@ def test_streaming_barge_in_is_recorded_in_history(quiet_browser, base_url):
     ctx.close()
 
 
+def test_backchannel_over_the_agent_does_not_interrupt_and_answers_her_question(quiet_browser, base_url):
+    ctx, page, vendors = _stream_page(quiet_browser, base_url, audio_ms=1500)
+    bodies = []
+
+    def record(route):
+        bodies.append(route.request.post_data_json)
+        route.continue_()
+
+    page.route("**/api/agents/*/turn", record)
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    expect(page.locator("#status")).to_contain_text("speaking")
+    vendors.say("Okay", final=False)
+    vendors.say("Okay")
+    page.wait_for_timeout(300)
+    assert "Interrupted by user" not in page.locator("#transcript").inner_text()
+    expect(page.locator("#status")).to_contain_text("speaking")
+    # The greeting ends with a question, so the "okay" answers it once she's done.
+    _wait(page, lambda: len(bodies) == 2, timeout_ms=10000)
+    assert bodies[1]["user_text"] == "Okay"
+    assert "interrupted" not in bodies[1]["history"][-1]["content"]
+    ctx.close()
+
+
 def test_vad_false_interruption_resumes_agent(quiet_browser, base_url):
     ctx, page, vendors = _stream_page(quiet_browser, base_url, audio_ms=1200)
     page.get_by_role("button", name="Start a call with Natalie").click()
