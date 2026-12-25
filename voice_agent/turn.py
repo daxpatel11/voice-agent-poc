@@ -68,11 +68,13 @@ def _llm_error_event(exc: Exception) -> dict[str, Any]:
 
 
 class Message(BaseModel):
+    """One transcript line sent by the browser: who spoke (user/assistant) and what was said."""
     role: Literal["user", "assistant"]
     content: str
 
 
 class TurnRequest(BaseModel):
+    """Body of POST /api/agents/{id}/turn: full history, signed state token from the last turn, and the new user text."""
     history: list[Message] = Field(default_factory=list)
     state: str | None = None  # signed state token from the previous turn; null on the first turn
     user_text: str = ""

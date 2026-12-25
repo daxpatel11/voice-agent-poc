@@ -13,12 +13,14 @@ from .state import CallState
 
 @dataclass
 class ToolContext:
+    """What a tool may touch while it runs: the read-only data repository and the mutable call state."""
     repo: Repository
     state: CallState
 
 
 @dataclass(frozen=True)
 class Tool:
+    """One callable tool: name, description and JSON schema (shown to the LLM) plus the Python function that runs it."""
     name: str
     description: str
     parameters: dict[str, Any]

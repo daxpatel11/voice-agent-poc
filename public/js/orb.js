@@ -3,6 +3,7 @@
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+/** Animated orb in the middle panel: grows and glows with mic level (user) and speaker level (agent). */
 export class Orb {
   constructor(el) {
     this.el = el;

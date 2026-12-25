@@ -1,3 +1,5 @@
+// Page controller: wires the 3-panel UI (agent list, orb + Start/Pause + timer, transcript), the Settings
+// dialog (LLM provider/key, STT/TTS choice) and the pipeline view, and starts a VoiceSession per call.
 import { getJSON } from "./api.js";
 import {
   clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,

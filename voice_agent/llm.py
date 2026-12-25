@@ -12,11 +12,13 @@ import httpx
 
 @dataclass(frozen=True)
 class TextDelta:
+    """A chunk of streamed reply text from the LLM."""
     text: str
 
 
 @dataclass(frozen=True)
 class ToolCall:
+    """A complete tool call the LLM wants to make (arguments already assembled from streamed fragments)."""
     id: str
     name: str
     arguments: str  # raw JSON string from the model
@@ -33,6 +35,7 @@ LLMEvent = Union[TextDelta, ToolCall]
 
 
 class LLMError(Exception):
+    """Raised when the LLM provider fails; message holds only the status and provider error code (no raw body)."""
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
@@ -49,6 +52,7 @@ def _error_code(body: bytes) -> str:
 
 
 class LLMProvider(Protocol):
+    """Interface every LLM must implement: stream(messages, tools) yields TextDelta / ToolCall events."""
     def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]: ...
 
 

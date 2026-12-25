@@ -43,6 +43,8 @@ _NOT_NAMES = {"good", "fine", "great", "okay", "ok", "looking", "here", "just", 
 
 
 class ScriptedDemoLLM:
+    """Offline stand-in for a real LLM: walks the agent scripts with keyword rules and calls tools,
+    so demos and e2e tests work with no API key or network."""
     provider_id = "demo"
     model = "scripted"
 

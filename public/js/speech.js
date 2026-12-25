@@ -9,6 +9,7 @@ import { DeepgramSTT, DeepgramTTS, ElevenLabsTTS } from "./streaming.js";
 
 const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+/** Speech-to-text using the browser's built-in Web Speech API (free, no key). Fallback when no Deepgram key. */
 export class WebSpeechSTT {
   constructor({ locale = "en-US" } = {}) {
     this.locale = locale;
@@ -82,6 +83,7 @@ export class WebSpeechSTT {
   }
 }
 
+/** Text-to-speech using the browser's built-in speechSynthesis (free, robotic). Fallback voice. */
 export class BrowserTTS {
   constructor() {
     this.supported = "speechSynthesis" in window;
@@ -152,6 +154,7 @@ export class BrowserTTS {
 // Natural voice: OpenAI text-to-speech via the app's /api/tts proxy (one request per sentence).
 // Sentences are prefetched as they stream in, so audio for sentence 2 is ready when sentence 1 ends.
 // Any failure (bad key, quota, network) falls back to the browser voice for the rest of the call.
+/** Text-to-speech via our server's /api/tts proxy to OpenAI voices; falls back to BrowserTTS on error. */
 export class OpenAITTS {
   constructor({ voice, getHeaders = () => ({}), fallback = new BrowserTTS(), onFallback = () => {} }) {
     this.voice = voice;

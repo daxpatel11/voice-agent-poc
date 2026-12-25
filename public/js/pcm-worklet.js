@@ -1,4 +1,5 @@
 // AudioWorklet: mic Float32 -> 16-bit PCM, downsampled by an integer factor, posted in ~40 ms frames.
+/** Runs on the audio thread: converts mic audio to 16-bit PCM at 16 kHz in ~40 ms frames for Deepgram. */
 class Pcm16Processor extends AudioWorkletProcessor {
   constructor(options) {
     super();

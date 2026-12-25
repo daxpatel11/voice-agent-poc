@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field
 
 
 class CallState(BaseModel):
+    """Everything the call needs to remember between turns (language, working cart, fake orders,
+    cached offer, opt-out / handoff / ended flags).
+    Held by the browser as an HMAC-signed token; the server keeps nothing."""
     call_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     agent_id: str
     customer_id: str
@@ -31,6 +34,7 @@ class CallState(BaseModel):
 
 
 class InvalidStateToken(Exception):
+    """Raised when the state token from the browser is missing a valid signature or has been tampered with."""
     pass
 
 

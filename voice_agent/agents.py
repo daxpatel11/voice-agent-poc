@@ -12,6 +12,7 @@ from .tools import tools_for
 
 
 class Persona(BaseModel):
+    """Who the agent is: name, company and speaking style."""
     name: str
     company: str
     app_name: str = "app"
@@ -19,23 +20,27 @@ class Persona(BaseModel):
 
 
 class Language(BaseModel):
+    """A language the agent may speak: code (e.g. en-IN), display name and speech locale."""
     code: str
     name: str
     speech_locale: str
 
 
 class Step(BaseModel):
+    """One step of the agent's goal-driven script, what the agent should do and, optionally, what reply to wait for."""
     id: str
     instruction: str
     wait_for: str | None = None
 
 
 class SampleLine(BaseModel):
+    """An example line of dialogue shown to the LLM as a style guide."""
     role: str
     text: str
 
 
 class AgentConfig(BaseModel):
+    """A whole agent as loaded from voice_agent/agents/<id>.yaml: persona, goal, steps, tools, guardrails, languages."""
     id: str
     name: str
     icon: str = "agent"

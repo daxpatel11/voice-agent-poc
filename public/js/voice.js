@@ -19,6 +19,8 @@ const now = () => performance.now();
 
 const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 
+/** The call loop for one call: listens (STT), decides end of speech, sends the turn to the server,
+ * speaks streamed sentences (TTS), handles barge-in, pause/resume and the transcript/history. */
 export class VoiceSession {
   constructor({ agent, stt, tts, orb, ui, getAccessCode, getHeaders }) {
     this.agent = agent;

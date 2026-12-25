@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ProviderPreset:
+    """An LLM vendor the user can pick in Settings (BYOK): fixed base URL, auth header and default model."""
     id: str
     label: str
     base_url: str

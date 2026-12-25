@@ -23,11 +23,13 @@ MAX_TTS_CHARS = 600
 
 
 class TTSRequest(BaseModel):
+    """Body of POST /api/tts: the text to speak (length-capped) and the OpenAI voice name."""
     text: str = Field(min_length=1, max_length=MAX_TTS_CHARS)
     voice: str = "nova"
 
 
 class TTSError(Exception):
+    """Raised when the OpenAI TTS call fails; carries the HTTP status to return to the browser."""
     def __init__(self, message: str, status: int):
         super().__init__(message)
         self.status = status

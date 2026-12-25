@@ -69,6 +69,7 @@ export function analyzeTurn(t) {
   };
 }
 
+/** Renders the 'Turn pipeline' panel: one timing bar per turn (ASR, endpoint, LLM, tools, TTS). */
 export class PipelineView {
   constructor({ list, summary, empty }) {
     this.list = list;

@@ -13,6 +13,8 @@ const MAX_TTS_IN_FLIGHT = 2; // current sentence + next (free tiers allow few co
 
 // ---------- Speech-to-text: Deepgram -------------------------------------------------
 
+/** Streaming speech-to-text: sends mic PCM over a WebSocket to Deepgram Nova-3, emits live partials,
+ * finals and end-of-turn (speech_final / UtteranceEnd). Falls back to Web Speech if the socket fails. */
 export class DeepgramSTT {
   constructor({ locale = "en-US", apiKey, getStream, fallback, onFallback = () => {}, endpointingMs = 450 }) {
     this.locale = locale;
@@ -174,6 +176,8 @@ export class DeepgramSTT {
 
 // ---------- Audio output: gapless PCM playback --------------------------------------
 
+/** Plays raw 16-bit PCM chunks from a TTS vendor gaplessly through Web Audio; can stop instantly
+ * and reports how much was actually heard (used for barge-in and the orb). */
 export class PcmPlayer {
   constructor() {
     this.ctx = new AudioContext();
@@ -273,6 +277,8 @@ export class PcmPlayer {
 
 const b64ToBytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+/** Streaming text-to-speech: one ElevenLabs WebSocket per sentence (next one prefetched),
+ * audio chunks played by PcmPlayer as they arrive. Falls back to the browser voice on failure. */
 export class ElevenLabsTTS {
   constructor({ apiKey, voiceId, fallback, onFallback = () => {}, player = new PcmPlayer() }) {
     this.apiKey = apiKey;
@@ -413,6 +419,8 @@ export class ElevenLabsTTS {
 // ---------- Text-to-speech: Deepgram Aura-2 -------------------------------------------
 
 /** Same streaming, prefetch and barge-in behaviour as ElevenLabs; only the wire protocol differs. */
+/** Streaming text-to-speech via Deepgram Aura-2. Same playback/queueing as ElevenLabsTTS,
+ * only the socket URL and message format differ. */
 export class DeepgramTTS extends ElevenLabsTTS {
   get vendor() { return "Deepgram"; }
   get rate() { return DG_TTS_RATE; }

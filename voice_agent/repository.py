@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 
 class Repository(Protocol):
+    """Data-access interface the tools use (carts, offers, catalog, delivery estimates). Swap in Cosmos/Postgres later."""
     @cached_property
     def _catalog(self) -> dict[str, Any]:
         return self._load("catalog.json")

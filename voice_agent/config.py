@@ -27,6 +27,8 @@ def _load_dotenv(path: Path) -> None:
 
 @dataclass(frozen=True)
 class Settings:
+    """Server configuration from env vars / .env: default LLM provider/base URL/key/model/auth header,
+    state-signing secret, optional demo access code, data and agents folders."""
     llm_provider: str
     llm_base_url: str
     llm_api_key: str

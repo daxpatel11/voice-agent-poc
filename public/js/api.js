@@ -1,5 +1,6 @@
 // Streams a turn from POST /api/agents/{id}/turn (Server-Sent Events over a POST body via fetch).
 
+/** Error from our backend API, carrying the HTTP status so the UI can show the right message. */
 export class ApiError extends Error {
   constructor(status, message) {
     super(message);

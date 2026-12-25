@@ -5,6 +5,8 @@
 
 const FRAME_MS = 20;
 
+/** Fast local barge-in detector: watches mic loudness and fires onSpeech after ~200 ms of
+ * sustained voice while the agent is talking. Detects sound only, not words (Deepgram does the words). */
 export class VoiceActivityDetector {
   constructor({ getAnalyser, isAgentPlaying, onSpeech, minSpeechMs = 200, now = () => performance.now() }) {
     this.getAnalyser = getAnalyser;
