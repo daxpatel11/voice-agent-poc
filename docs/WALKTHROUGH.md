@@ -85,7 +85,7 @@ If you start talking while Natalie speaks: `vad.js` notices sustained voice (~20
 
 | File | Main class | What it does | Why it exists |
 |---|---|---|---|
-| `app.js` | page controller (`boot`, `renderActiveAgent`, `toolLine`, `openSettings`, …) | Wires the 3 panels, API Configuration dialog, transcript, telemetry; creates a `VoiceSession` per call | All DOM work lives here, so voice logic stays testable |
+| `app.js` | page controller (`boot`, `renderActiveAgent`, `toolLine`, `openSettings`, …) | Wires the 3 panels, the API Connectors dialog (`stageOptions` → `renderStages` → `refreshStages`; `turnHeaders` falls back to the scripted demo), transcript, telemetry; creates a `VoiceSession` per call | All DOM work lives here, so voice logic stays testable |
 | `voice.js` | `VoiceSession` | The call loop: start/pause/mute/end, STT callbacks, `_sendTurn`, `_pump` (TTS queue), barge-in, timings | The heart of the browser side |
 | `api.js` | `streamTurn`, `getJSON`, `ApiError` | POST + read SSE from a `fetch` body | `EventSource` can't POST, so we parse SSE ourselves |
 | `speech.js` | `WebSpeechSTT`, `BrowserTTS`, `OpenAITTS`, `createSpeechProviders()` | The **SpeechProvider** interface and free browser implementations; the factory picks providers from settings | Swap speech vendors without touching `voice.js` |
@@ -94,7 +94,7 @@ If you start talking while Natalie speaks: `vad.js` notices sustained voice (~20
 | `vad.js` | `VoiceActivityDetector` | Loudness-based "is the user talking?" on the echo-cancelled mic | Barge-in in ~200 ms, faster than waiting for words |
 | `orb.js` | `Orb` | Animates the orb from mic and speaker level | Visual feedback; respects reduced motion |
 | `pipeline.js` | `analyzeTurn`, `PipelineView` | Turns per-turn timestamps into latency bars (ASR, endpoint, LLM, tool, TTS, first audio) | Shows where time goes; first audio is what users feel |
-| `settings.js` | `loadLlmSettings`, `saveSpeechSettings`, `llmHeaders`, … | Keeps keys in this browser only (session or local storage) | Bring-your-own-key without storing keys on the server |
+| `settings.js` | `loadConnectorKeys`, `saveConnectors`, `llmHeaders`, … | One key per vendor (connectors) plus the active choice per stage, kept in this browser only (session or local storage). `saveConnectors` also writes the older `llmSettings` / `speechSettings` shapes, so header and speech code didn't change | Bring-your-own-key without storing keys on the server |
 
 `index.html` is the markup; `styles/tailwind.css` → `public/styles.css` is the styling (rebuild with Tailwind, see README).
 

@@ -113,7 +113,15 @@ The **Scripted demo** provider streams at a realistic LLM pace (~350 ms first to
 
 ## Bring your own API key (in the browser)
 
-Click **API Configuration** (top right) or **Call settings** and choose a provider: OpenAI, Groq (free tier), Gemini (free tier), or **Scripted demo** (no key). Then paste your key and, optionally, a model name. If the server has no key of its own, the dialog opens automatically when you press Start.
+Click **API Connectors** (top right) or **Call settings**. The dialog has one row of provider cards per pipeline stage:
+
+| Stage | Free default (no key) | Connectors |
+|---|---|---|
+| ASR / STT | Browser (Web Speech API) | Deepgram Nova-3 |
+| LLM | Scripted demo | OpenAI, Groq, Google Gemini, Sarvam AI |
+| TTS | Browser voice | Deepgram Aura-2, ElevenLabs, OpenAI |
+
+Paste a key on a card to connect that vendor. One key serves every stage the vendor appears in (Deepgram = STT + TTS, OpenAI = LLM + TTS). A newly connected vendor becomes **Active** for any stage that was still on the free default. Click **Use …** on another card to switch. The voice picker appears inside the active TTS card. **With nothing connected, calls just work** on the scripted demo plus browser speech.
 
 - The key is kept in browser storage only. It uses `sessionStorage` by default; tick "Remember" for `localStorage`.
 - Each turn sends the key as the `X-LLM-Key` header. The server uses it for that one request and never stores it; log lines mask anything key-shaped.
@@ -134,7 +142,7 @@ The key does pass through this app's server on its way to the provider, so only 
 
 ## Streaming speech (Deepgram + ElevenLabs, low latency)
 
-Open **⚙ AI settings** → *Streaming speech*, paste a Deepgram key (speech-to-text: Nova-3) and an ElevenLabs key (voice: Flash v2.5), then pick an ElevenLabs voice (Jessica is the default). The OpenAI key is still used for the LLM. Keys stay in the browser, which connects straight to each vendor over WebSocket.
+Open **API Connectors** and paste a Deepgram key (speech-to-text: Nova-3) and an ElevenLabs key (voice: Flash v2.5). Then click **Use ElevenLabs** in the TTS row and pick a voice in that card (Jessica is the default). Keys stay in the browser, which connects straight to each vendor over WebSocket.
 
 - **STT:** Deepgram live streaming with interim results; end of turn comes from `speech_final`/`UtteranceEnd`, with `endpointing=450`.
 - **TTS:** Deepgram Aura-2 (same Deepgram key; Thalia is the default) or ElevenLabs. Either way it's a WebSocket per sentence, PCM played through Web Audio. The next sentence is prefetched.

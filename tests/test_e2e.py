@@ -273,11 +273,13 @@ def _wav(ms: int = 150) -> bytes:
 def _openai_key_page(browser, keyless_url, voice="nova"):
     ctx, page = _keyless_page(browser, keyless_url)
     page.route("**/api/agents/*/turn", lambda route: route.fulfill(status=200, content_type="text/event-stream", body=FAKE_TURN_BODY))
-    page.get_by_role("button", name="Add API key").click()
-    dialog = page.get_by_role("dialog", name="AI settings")
-    dialog.get_by_label("Provider").select_option("openai")
-    dialog.get_by_label("API key", exact=True).fill("sk-test-browser-key")
-    dialog.get_by_label("Agent voice").select_option(voice)
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog", name="API Connectors")
+    dialog.get_by_label("OpenAI API key", exact=True).fill("sk-test-browser-key")  # connecting makes it the active LLM
+    tts = dialog.locator("#stage-tts")
+    if voice != "browser":
+        tts.get_by_text("Use OpenAI").click()
+        dialog.get_by_label("Agent voice").select_option(voice)
     dialog.get_by_role("button", name="Save").click()
     return ctx, page
 
@@ -329,17 +331,37 @@ def _keyless_page(browser, keyless_url):
     return ctx, pg
 
 
-def test_keyless_server_asks_for_settings_then_runs_scripted_demo(browser, keyless_url):
+def test_keyless_server_defaults_to_scripted_demo_and_browser_speech(browser, keyless_url):
     ctx, page = _keyless_page(browser, keyless_url)
-    expect(page.get_by_role("button", name="Add API key")).to_be_visible()
-    page.get_by_role("button", name="Start a call with Natalie").click()
-    dialog = page.get_by_role("dialog", name="AI settings")
-    expect(dialog).to_be_visible()
-    dialog.get_by_label("Provider").select_option("demo")
-    expect(dialog.get_by_label("API key", exact=True)).to_be_hidden()
-    dialog.get_by_role("button", name="Save").click()  # saving continues straight into the call
-    expect(agent_bubbles(page).first).to_contain_text("I'm Natalie from Sam's Club")
+    seen = {}
+    page.on("request", lambda r: seen.update(r.headers) if r.url.endswith("/turn") else None)
     expect(page.locator("#settings-label")).to_have_text("Scripted demo · browser voice")
+    expect(page.locator("#key-status")).to_contain_text("demo mode")
+    page.get_by_role("button", name="Start a call with Natalie").click()  # nothing connected: no settings prompt
+    expect(agent_bubbles(page).first).to_contain_text("I'm Natalie from Sam's Club")
+    assert seen["x-llm-provider"] == "demo" and "x-llm-key" not in seen
+    ctx.close()
+
+
+def test_connectors_dialog_picks_one_active_provider_per_stage(browser, keyless_url):
+    ctx, page = _keyless_page(browser, keyless_url)
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog", name="API Connectors")
+    llm = dialog.locator("#stage-llm")
+    expect(llm.locator(".conn-card.is-active")).to_have_attribute("data-id", "demo")
+    expect(llm.get_by_text("Add a key to use").first).to_be_visible()  # keyed providers are locked until connected
+    dialog.get_by_label("Deepgram API key", exact=True).fill("dg-test-key")
+    expect(dialog.get_by_label("Deepgram API key (voice)")).to_have_value("dg-test-key")  # one key, both stages
+    expect(dialog.locator("#stage-stt .conn-card.is-active")).to_have_attribute("data-id", "deepgram")
+    expect(dialog.locator("#stage-tts .conn-card.is-active")).to_have_attribute("data-id", "deepgram")
+    dialog.get_by_label("Groq API key", exact=True).fill("gsk-test")
+    dialog.get_by_label("OpenAI API key", exact=True).fill("sk-test")
+    expect(llm.locator(".conn-card.is-active")).to_have_attribute("data-id", "groq")  # first connected LLM stays active
+    llm.get_by_text("Use OpenAI").click()
+    expect(llm.locator(".conn-card.is-active")).to_have_attribute("data-id", "openai")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · Thalia voice · Deepgram")
+    expect(page.locator("#key-status")).to_contain_text("3 connected")
     ctx.close()
 
 
@@ -357,14 +379,13 @@ def test_user_api_key_is_sent_as_headers_and_kept_in_browser_only(browser, keyle
 
     page.route("**/api/agents/*/turn", fake_turn)
     page.route("**/api/tts", lambda route: route.fulfill(status=200, content_type="audio/wav", body=_wav()))
-    page.get_by_role("button", name="Add API key").click()
-    dialog = page.get_by_role("dialog", name="AI settings")
-    dialog.get_by_label("Provider").select_option("openai")
-    dialog.get_by_label("API key", exact=True).fill("sk-test-browser-key")
+    page.locator("#settings-btn").click()
+    dialog = page.get_by_role("dialog", name="API Connectors")
+    dialog.get_by_label("OpenAI API key", exact=True).fill("sk-test-browser-key")
     dialog.get_by_label("Model").fill("gpt-4o-mini")
     dialog.get_by_role("button", name="Save").click()
-    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · Nova voice")
-    assert page.evaluate("() => localStorage.getItem('llmSettings')") is None  # not remembered by default
+    expect(page.locator("#settings-label")).to_have_text("OpenAI · gpt-4o-mini · browser voice")
+    assert page.evaluate("() => localStorage.getItem('llmSettings') || localStorage.getItem('connectorKeys')") is None  # not remembered by default
     page.get_by_role("button", name="Start a call with Natalie").click()
     expect(agent_bubbles(page).first).to_contain_text("Hello from your key.")
     assert seen["x-llm-key"] == "sk-test-browser-key"

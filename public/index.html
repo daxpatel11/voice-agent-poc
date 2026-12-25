@@ -22,7 +22,7 @@
       <div class="flex shrink-0 items-center gap-2.5">
         <button type="button" id="settings-btn" class="flex items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50">
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-          <span class="font-semibold text-slate-900">API Configuration</span>
+          <span class="font-semibold text-slate-900">API Connectors</span>
           <span id="settings-label" class="sr-only">AI settings</span>
           <span id="key-status" class="flex items-center gap-1.5 pl-1 font-medium text-slate-700"></span>
           <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
@@ -211,11 +211,14 @@
   </dialog>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/50">
-    <form method="dialog" class="flex max-h-[92vh] w-[36rem] max-w-[94vw] flex-col">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
+    <form method="dialog" class="flex max-h-[92vh] w-[60rem] max-w-[94vw] flex-col">
+      <div class="flex items-start justify-between gap-3 px-6 pb-2 pt-5">
         <div>
-          <h2 id="settings-title" class="text-lg font-semibold"><span aria-hidden="true">🔐</span> API Configuration &amp; AI Settings</h2>
-          <p class="mt-1 text-sm text-slate-600">Use your own API keys to run the voice agent. Keys are saved in your browser and never stored on our servers.</p>
+          <h2 id="settings-title" class="flex items-center gap-2 text-lg font-semibold">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>
+            API Connectors &amp; Pipeline Integrations
+          </h2>
+          <p class="mt-1 text-sm text-slate-600">Save your API keys and choose which provider to use for each pipeline stage. Only the provider marked "Active" is used. With nothing connected, the free browser speech and scripted demo are used.</p>
           <p id="set-live-note" class="mt-2 hidden rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">A call is in progress. Changes apply to your next call.</p>
         </div>
         <button value="cancel" formnovalidate aria-label="Close" class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100">
@@ -223,80 +226,43 @@
         </button>
       </div>
 
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-        <fieldset class="space-y-3">
-          <legend class="set-section">Provider &amp; agent voice</legend>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label for="set-provider" class="set-label">Provider</label>
-              <select id="set-provider" class="set-input"></select>
-            </div>
-            <div>
-              <label for="set-model" class="set-label">Model <span class="font-normal text-slate-500">(optional)</span></label>
-              <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input font-mono" />
-            </div>
-          </div>
-          <div>
-            <label for="set-voice" class="set-label">Agent voice</label>
-            <select id="set-voice" aria-describedby="set-voice-help" class="set-input"></select>
-            <p id="set-voice-help" class="mt-1 text-xs text-slate-600">Deepgram and ElevenLabs voices stream fastest and use the keys below. OpenAI voices need an OpenAI key. Otherwise the free browser voice is used.</p>
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-3">
+        <fieldset class="stage">
+          <legend class="stage-title"><span aria-hidden="true">🎙️</span> ASR / STT (Speech to Text)</legend>
+          <p class="stage-help">Select one speech-to-text provider.</p>
+          <div id="stage-stt" class="stage-grid"></div>
+        </fieldset>
+
+        <fieldset class="stage">
+          <legend class="stage-title"><span aria-hidden="true">🧠</span> LLM (Large Language Models) — select 1 active model</legend>
+          <p class="stage-help">Save credentials for several models and pick the one the voice agent uses.</p>
+          <div id="stage-llm" class="stage-grid"></div>
+          <div id="set-model-row" class="mt-3 max-w-xs">
+            <label for="set-model" class="set-label">Model <span class="font-normal text-slate-500">(optional)</span></label>
+            <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input font-mono" />
           </div>
         </fieldset>
 
-        <fieldset id="set-key-row" class="space-y-2">
-          <legend id="set-key-section" class="set-section">Provider credentials</legend>
-          <label for="set-key" class="set-label">API key</label>
-          <div class="key-row">
-            <div class="key-field"><input id="set-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-key" aria-label="Show key" aria-pressed="false"></button></div>
-            <span class="key-badge" data-for="set-key"></span>
-          </div>
-          <a id="set-key-link" target="_blank" rel="noopener noreferrer" class="inline-block text-xs text-[#0067a0] underline"></a>
-        </fieldset>
-
-        <fieldset class="space-y-3">
-          <legend class="set-section">Streaming speech &amp; speech recognition <span class="normal-case tracking-normal text-slate-500">(optional, lowest latency)</span></legend>
-          <p class="text-xs text-slate-600">These keys go directly from this browser to Deepgram and ElevenLabs, not through this app's server. One Deepgram key covers speech recognition and the Aura-2 voice.</p>
-          <div>
-            <label for="set-stt" class="set-label">Speech recognition</label>
-            <select id="set-stt" class="set-input">
-              <option value="browser">Browser (free, Chrome/Edge only)</option>
-              <option value="deepgram">Deepgram Nova-3 (streaming, needs key)</option>
-            </select>
-          </div>
-          <div>
-            <label for="set-dg-key" class="set-label">Deepgram API key</label>
-            <div class="key-row">
-              <div class="key-field"><input id="set-dg-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-dg-key" aria-label="Show Deepgram key" aria-pressed="false"></button></div>
-              <span class="key-badge" data-for="set-dg-key"></span>
-            </div>
-            <a href="https://console.deepgram.com/" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-[#0067a0] underline">Get a Deepgram key</a>
+        <fieldset class="stage">
+          <legend class="stage-title"><span aria-hidden="true">🔊</span> TTS (Text to Speech / Voice)</legend>
+          <p class="stage-help">Select one voice generation provider.</p>
+          <div id="stage-tts" class="stage-grid"></div>
+          <div id="set-voice-row" class="border-t border-emerald-200 pt-2">
+            <label for="set-voice" class="text-xs font-medium text-slate-700">Agent voice</label>
+            <select id="set-voice" class="set-input mt-1 py-1.5"></select>
           </div>
         </fieldset>
-
-        <fieldset class="space-y-2">
-          <legend class="set-section">ElevenLabs audio</legend>
-          <label for="set-el-key" class="set-label">ElevenLabs API key</label>
-          <div class="key-row">
-            <div class="key-field"><input id="set-el-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-el-key" aria-label="Show ElevenLabs key" aria-pressed="false"></button></div>
-            <span class="key-badge" data-for="set-el-key"></span>
-          </div>
-          <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" class="inline-block text-xs text-[#0067a0] underline">Get an ElevenLabs key</a>
-        </fieldset>
-
-        <label class="flex items-center gap-2 text-sm text-slate-700">
-          <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400 accent-emerald-600" />
-          Remember keys on this device (otherwise cleared when the tab closes)
-        </label>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-6 py-3">
-        <div class="flex items-center gap-3 text-xs text-slate-600">
-          <span><span aria-hidden="true">🔒</span> Keys never stored on our servers</span>
-          <button value="clear" formnovalidate id="set-clear" class="rounded-md px-2 py-1 text-rose-700 underline hover:bg-rose-50">Remove keys</button>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-3">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+          <span class="flex items-center gap-1"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Browser storage only • Keys never touch our servers</span>
+          <label class="flex items-center gap-1.5"><input id="set-remember" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-400 accent-emerald-600" />Remember on this device</label>
+          <button value="clear" formnovalidate id="set-clear" class="rounded-md px-1 py-0.5 text-rose-700 underline hover:bg-rose-50">Disconnect all</button>
         </div>
         <div class="ml-auto flex gap-2">
           <button value="cancel" formnovalidate class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Cancel</button>
-          <button value="save" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Save &amp; Connect</button>
+          <button value="save" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Save &amp; Use Active Connectors</button>
         </div>
       </div>
     </form>

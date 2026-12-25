@@ -1,10 +1,10 @@
 // Page controller: wires the 3-panel UI (agent list + active agent card, voice hub with orb / Start-Pause /
-// End / Mute / timer / telemetry, transcript with tool chips), the API Configuration dialog (LLM provider/key,
-// STT/TTS choice) and the pipeline telemetry panel, and starts a VoiceSession per call.
+// End / Mute / timer / telemetry, transcript with tool chips), the API Configuration dialog (vendor connectors
+// + which vendor is the brain / ears / voice) and the pipeline telemetry panel, and starts a VoiceSession per call.
 import { getJSON } from "./api.js";
 import {
-  clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,
-  loadSpeechSettings, saveSpeechSettings, effectiveStt, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE, DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE,
+  clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable,
+  loadSpeechSettings, effectiveStt, loadConnectorKeys, saveConnectors, openAiTtsHeaders, SPEECH_CONNECTORS, ELEVEN_VOICES, DEFAULT_ELEVEN_VOICE, DEEPGRAM_VOICES, DEFAULT_DEEPGRAM_VOICE,
 } from "./settings.js";
 import { createSpeechProviders } from "./speech.js";
 import { Orb } from "./orb.js";
@@ -20,10 +20,9 @@ const els = {
   form: $("text-form"), input: $("text-input"), send: $("send-btn"), showTools: $("show-tools"),
   dialog: $("code-dialog"), codeInput: $("code-input"),
   settingsBtn: $("settings-btn"), settingsLabel: $("settings-label"), settingsDialog: $("settings-dialog"),
-  setProvider: $("set-provider"), setKey: $("set-key"), setModel: $("set-model"), setRemember: $("set-remember"),
-  setVoice: $("set-voice"), setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
-  setStt: $("set-stt"), setDgKey: $("set-dg-key"), setElKey: $("set-el-key"),
-  setKeySection: $("set-key-section"), setLiveNote: $("set-live-note"),
+  setModel: $("set-model"), setRemember: $("set-remember"), setVoice: $("set-voice"), setModelRow: $("set-model-row"),
+  setVoiceRow: $("set-voice-row"), setLiveNote: $("set-live-note"),
+  stages: { stt: $("stage-stt"), llm: $("stage-llm"), tts: $("stage-tts") },
   activeAgent: $("active-agent"), callMeta: $("call-meta"), telemetry: $("telemetry"),
   muteBtn: $("mute-btn"), callSettingsBtn: $("call-settings-btn"),
   keyStatus: $("key-status"), avatar: $("persona-avatar"),
@@ -340,7 +339,7 @@ const ui = {
 };
 
 async function ensureAccessCode() {
-  if (!config.access_code_required || sessionStorage.getItem("demoCode") || Object.keys(llmHeaders()).length) return true;
+  if (!config.access_code_required || sessionStorage.getItem("demoCode") || Object.keys(turnHeaders()).length) return true;
   els.codeInput.value = "";
   els.dialog.showModal();
   const result = await new Promise((r) => els.dialog.addEventListener("close", () => r(els.dialog.returnValue), { once: true }));
@@ -349,10 +348,16 @@ async function ensureAccessCode() {
   return true;
 }
 
-// ---------- LLM settings (bring your own key) -------------------------------------
+// ---------- Settings: connectors (one key per vendor) + who does each job ----------------
 
-function hasUsableLlm() {
-  return config.server_llm_available || Object.keys(llmHeaders()).length > 0;
+/**
+ * Headers for /turn. With nothing configured the browser asks for the scripted demo, unless the
+ * server has its own LLM key; so a fresh visitor can always start a call.
+ */
+function turnHeaders() {
+  const h = llmHeaders();
+  if (Object.keys(h).length || config.server_llm_available) return h;
+  return { "X-LLM-Provider": "demo" };
 }
 
 function effectiveVoice() {
@@ -386,27 +391,189 @@ function voiceLabel(v) {
   return `${v[0].toUpperCase() + v.slice(1)} voice`;
 }
 
-function renderVoiceOptions(selected) {
+const shortName = (p) => p.label.replace(/ \(.*\)/, "");
+
+const VENDOR_STYLE = {
+  browser: { bg: "#e2e8f0", fg: "#334155", mark: "🌐" }, demo: { bg: "#e2e8f0", fg: "#334155", mark: "▶" }, server: { bg: "#e2e8f0", fg: "#334155", mark: "⚙" },
+  openai: { bg: "#10a37f", mark: "AI" }, groq: { bg: "#f55036", mark: "g" }, gemini: { bg: "#4285f4", mark: "G" },
+  sarvam: { bg: "#ff7a00", mark: "S" }, deepgram: { bg: "#111827", mark: "D" }, elevenlabs: { bg: "#111827", mark: "II" },
+};
+
+/**
+ * Providers per pipeline stage. `vendor` names the connector whose key a card needs (one key can serve
+ * several stages: Deepgram = STT + TTS, OpenAI = LLM + TTS). Free cards (no vendor) are the defaults.
+ */
+function stageOptions() {
+  const sp = Object.fromEntries(SPEECH_CONNECTORS.map((c) => [c.id, c]));
+  const llms = config.providers.filter((p) => p.needs_key);
+  return {
+    stt: [
+      { id: "browser", label: "Browser", sub: "Web Speech API • free, Chrome/Edge" },
+      { id: "deepgram", vendor: "deepgram", label: "Deepgram", sub: "Nova-3 • streaming recognition", key_url: sp.deepgram.key_url },
+    ],
+    llm: [
+      ...(config.server_llm_available ? [{ id: "", style: "server", label: "Server default", sub: "This server's own LLM key" }] : []),
+      { id: "demo", label: "Scripted demo", sub: "Offline • free, no key" },
+      ...llms.map((p) => ({ id: p.id, vendor: p.id, label: shortName(p), sub: p.default_model, key_url: p.key_url })),
+    ],
+    tts: [
+      { id: "browser", label: "Browser voice", sub: "speechSynthesis • free" },
+      { id: "deepgram", vendor: "deepgram", label: "Deepgram", sub: "Aura-2 • streaming voices", key_url: sp.deepgram.key_url },
+      { id: "elevenlabs", vendor: "elevenlabs", label: "ElevenLabs", sub: "Natural voice synthesis", key_url: sp.elevenlabs.key_url },
+      { id: "openai", vendor: "openai", label: "OpenAI", sub: "gpt-4o-mini-tts via this server", optionalKey: Boolean(config.server_tts_available) },
+    ],
+  };
+}
+
+const ttsOf = (voice) => (voice === "browser" ? "browser" : voice.startsWith("dg:") ? "deepgram" : voice.startsWith("el:") ? "elevenlabs" : "openai");
+const DEFAULT_TTS_VOICE = { browser: "browser", deepgram: DEFAULT_DEEPGRAM_VOICE, elevenlabs: DEFAULT_ELEVEN_VOICE, openai: "nova" };
+const STAGE_NOUN = { stt: "", llm: " LLM", tts: "" };
+
+// Dialog state, written to storage only on "Save & Use Active Connectors".
+let draft = {}; // vendor id -> key
+let sel = {}; // stage -> active option id
+let voice = "browser"; // the chosen voice within the active TTS provider
+
+const usable = (o) => !o.vendor || o.optionalKey || Boolean(draft[o.vendor]);
+const freeDefault = (stage) => (stage === "llm" ? (config.server_llm_available ? "" : "demo") : "browser");
+
+function renderStages() {
+  const opts = stageOptions();
+  for (const [stage, list] of Object.entries(opts)) {
+    els.stages[stage].innerHTML = list
+      .map((o) => {
+        const st = VENDOR_STYLE[o.style || o.vendor || o.id] || VENDOR_STYLE.server;
+        const keyId = `key-${stage}-${o.vendor}`;
+        const keyRow = o.vendor
+          ? `<div class="key-line">
+              <label for="${keyId}" class="shrink-0 text-slate-600">API Key:</label>
+              <input id="${keyId}" data-vendor="${o.vendor}" type="password" autocomplete="off" spellcheck="false" class="key-input"
+                placeholder="${o.optionalKey ? "optional (server key)" : "paste key"}" aria-label="${escapeHtml(o.label)} API key${stage === "tts" && o.vendor !== "elevenlabs" ? " (voice)" : ""}" />
+              <button type="button" class="eye-sm" aria-label="Show ${escapeHtml(o.label)} key" aria-pressed="false">${svg(BTN_ICONS.eye)}</button>
+              <span class="key-state" hidden></span>
+            </div>
+            ${o.key_url ? `<a href="${escapeHtml(o.key_url)}" target="_blank" rel="noopener noreferrer" class="-mt-1 text-xs text-[#0067a0] underline">Get a ${escapeHtml(o.label)} key</a>` : ""}`
+          : "";
+        return `<div class="conn-card" data-stage="${stage}" data-id="${o.id}">
+          <div class="flex items-start gap-2.5">
+            <span class="conn-logo" style="background:${st.bg};color:${st.fg || "#fff"}" aria-hidden="true">${st.mark}</span>
+            <div class="min-w-0 flex-1"><p class="text-sm font-semibold">${escapeHtml(o.label)}</p><p class="truncate text-xs text-slate-600">${escapeHtml(o.sub)}</p></div>
+            <span class="active-badge" hidden><span class="dot bg-emerald-500" aria-hidden="true"></span>Active</span>
+          </div>
+          <label class="use-btn"><input type="radio" name="stage-${stage}" value="${o.id}" class="sr-only" /><span class="radio-dot" aria-hidden="true"></span><span class="use-text"></span></label>
+          ${keyRow || '<p class="flex items-center gap-1 text-xs text-slate-500"><span aria-hidden="true">✓</span>No key needed</p>'}
+        </div>`;
+      })
+      .join("");
+  }
+  const dialog = els.settingsDialog;
+  for (const input of dialog.querySelectorAll(".key-input")) {
+    input.value = draft[input.dataset.vendor] || "";
+    input.addEventListener("input", () => onKeyInput(input));
+    input.addEventListener("change", () => {
+      if (input.dataset.vendor === "elevenlabs" && draft.elevenlabs) loadElevenVoices(draft.elevenlabs).then(renderVoiceSelect);
+    });
+  }
+  for (const eye of dialog.querySelectorAll(".eye-sm")) {
+    const input = eye.parentElement.querySelector("input");
+    eye.addEventListener("click", () => {
+      const on = input.type === "password";
+      input.type = on ? "text" : "password";
+      eye.setAttribute("aria-pressed", String(on));
+      eye.innerHTML = svg(on ? BTN_ICONS.eyeOff : BTN_ICONS.eye);
+    });
+  }
+  for (const radio of dialog.querySelectorAll('.use-btn input[type="radio"]')) {
+    radio.addEventListener("change", () => {
+      const stage = radio.name.slice("stage-".length);
+      sel[stage] = radio.value;
+      if (stage === "tts" && ttsOf(voice) !== radio.value) voice = DEFAULT_TTS_VOICE[radio.value];
+      refreshStages();
+    });
+  }
+  refreshStages();
+}
+
+/** Typing a key: mirror it into the other cards for the same vendor, and auto-activate a newly connected vendor where its stage is still on the free default. */
+function onKeyInput(input) {
+  const vendor = input.dataset.vendor;
+  const was = Boolean(draft[vendor]);
+  draft[vendor] = input.value.trim();
+  for (const other of els.settingsDialog.querySelectorAll(`.key-input[data-vendor="${vendor}"]`)) if (other !== input) other.value = input.value;
+  const now = Boolean(draft[vendor]);
+  if (now && !was) {
+    for (const [stage, list] of Object.entries(stageOptions())) {
+      const o = list.find((x) => x.vendor === vendor);
+      if (!o || sel[stage] !== freeDefault(stage)) continue;
+      if (stage === "tts" && vendor === "openai") continue; // an OpenAI key is mostly for the brain; keep the voice choice
+      sel[stage] = o.id;
+      if (stage === "tts") voice = DEFAULT_TTS_VOICE[o.id];
+    }
+  }
+  refreshStages();
+}
+
+/** Sync every card (active state, button text, key status) and the model / voice rows with the dialog state. */
+function refreshStages() {
+  const opts = stageOptions();
+  for (const [stage, list] of Object.entries(opts)) {
+    if (!list.some((o) => o.id === sel[stage] && usable(o))) {
+      sel[stage] = freeDefault(stage);
+      if (stage === "tts") voice = "browser";
+    }
+    for (const o of list) {
+      const card = els.stages[stage].querySelector(`.conn-card[data-id="${o.id}"]`);
+      const active = sel[stage] === o.id;
+      const radio = card.querySelector('input[type="radio"]');
+      radio.checked = active;
+      radio.disabled = !usable(o);
+      card.classList.toggle("is-active", active);
+      card.querySelector(".active-badge").hidden = !active;
+      card.querySelector(".use-text").textContent = active ? `Active${STAGE_NOUN[stage]} ✓` : usable(o) ? `Use ${o.label}` : "Add a key to use";
+      const state = card.querySelector(".key-state");
+      if (state) {
+        state.hidden = !draft[o.vendor];
+        state.textContent = active ? "✓ Connected" : "✓ Saved";
+      }
+    }
+  }
+  const p = config.providers.find((x) => x.id === sel.llm && x.needs_key);
+  els.setModelRow.hidden = !p;
+  els.setModel.placeholder = p?.default_model || "";
+  renderVoiceSelect();
+}
+
+function renderVoiceSelect() {
+  const tts = sel.tts;
+  els.setVoiceRow.hidden = tts === "browser";
+  els.stages.tts.querySelector(`.conn-card[data-id="${tts}"]`)?.append(els.setVoiceRow); // the voice picker sits inside the active provider's card
   const cap = (v) => v[0].toUpperCase() + v.slice(1);
-  const el = elevenVoices.map((v) => `<option value="el:${escapeHtml(v.id)}">${escapeHtml(v.name)}${v.desc ? ` · ${escapeHtml(v.desc)}` : ""}</option>`).join("");
-  const dg = DEEPGRAM_VOICES.map((v) => `<option value="dg:${v.id}">${v.name} · ${v.desc}${v.id === DEEPGRAM_VOICES[0].id ? " (recommended)" : ""}</option>`).join("");
-  const oa = (config.tts_voices || []).map((v) => `<option value="${v}">${cap(v)}${v === "nova" ? " (recommended)" : ""}</option>`).join("");
-  els.setVoice.innerHTML =
-    '<option value="browser">Browser voice (free)</option>' +
-    `<optgroup label="Deepgram Aura-2 (streaming, uses the Deepgram key)">${dg}</optgroup>` +
-    `<optgroup label="ElevenLabs (streaming, needs key)">${el}</optgroup>` +
-    `<optgroup label="OpenAI (needs OpenAI key)">${oa}</optgroup>`;
-  els.setVoice.value = selected;
-  if (!els.setVoice.value) els.setVoice.value = selected.startsWith("el:") ? DEFAULT_ELEVEN_VOICE : "browser";
+  const lists = {
+    browser: [opt("browser", "Browser voice")],
+    deepgram: DEEPGRAM_VOICES.map((v) => opt(`dg:${v.id}`, `${v.name} · ${v.desc}`)),
+    elevenlabs: elevenVoices.map((v) => opt(`el:${v.id}`, v.desc ? `${v.name} · ${v.desc}` : v.name)),
+    openai: (config.tts_voices || []).map((v) => opt(v, cap(v))),
+  };
+  fillSelect(els.setVoice, lists[tts].join(""), voice, DEFAULT_TTS_VOICE[tts]);
+  voice = els.setVoice.value;
+}
+
+const opt = (value, text) => `<option value="${escapeHtml(value)}">${escapeHtml(text)}</option>`;
+
+/** Fill a <select>, keeping `want` if it's still offered, else `fallback`. */
+function fillSelect(sel_, html, want, fallback) {
+  sel_.innerHTML = html;
+  sel_.value = want;
+  if (sel_.value !== want) sel_.value = fallback;
 }
 
 function renderSettingsLabel() {
   const s = loadLlmSettings();
   const p = config.providers.find((x) => x.id === s?.provider);
   if (p && Object.keys(llmHeaders(s)).length) {
-    els.settingsLabel.textContent = p.needs_key ? `${p.label.replace(/ \(.*\)/, "")} · ${s.model || p.default_model}` : "Scripted demo";
+    els.settingsLabel.textContent = p.needs_key ? `${shortName(p)} · ${s.model || p.default_model}` : "Scripted demo";
   } else {
-    els.settingsLabel.textContent = config.server_llm_available ? "AI settings" : "Add API key";
+    els.settingsLabel.textContent = config.server_llm_available ? "Server LLM" : "Scripted demo";
   }
   els.settingsLabel.textContent += ` · ${voiceLabel(effectiveVoice())}`;
   if (effectiveStt() === "deepgram") els.settingsLabel.textContent += " · Deepgram";
@@ -414,100 +581,31 @@ function renderSettingsLabel() {
   renderKeyStatus(s, p);
 }
 
-/** Header chip: how many of the 3 keys (LLM, Deepgram, ElevenLabs) are added. Keys are not validated here. */
+/** Header chip: always ready (the free demo needs nothing); shows how many vendors are connected. */
 function renderKeyStatus(s, p) {
-  const sp = loadSpeechSettings();
-  const n = [Boolean(s?.apiKey), Boolean(sp.deepgramKey), Boolean(sp.elevenKey)].filter(Boolean).length;
-  const ready = hasUsableLlm();
-  els.keyStatus.innerHTML = `<span class="dot ${ready ? "bg-emerald-500" : "bg-amber-500"}" aria-hidden="true"></span><span class="${ready ? "text-emerald-700" : "text-amber-700"}">${ready ? "Ready" : "Setup needed"} (${n}/3)</span>`;
+  const n = Object.values(loadConnectorKeys()).filter(Boolean).length;
+  els.keyStatus.innerHTML = `<span class="dot bg-emerald-500" aria-hidden="true"></span><span class="text-emerald-700">Ready · ${n ? `${n} connected` : "demo mode"}</span>`;
   const v = effectiveVoice();
-  const llmName = p ? p.label.replace(/ \(.*\)/, "") : config.server_llm_available ? "server" : "";
+  const llmName = p && Object.keys(llmHeaders(s)).length ? (p.needs_key ? shortName(p) : "scripted demo") : config.server_llm_available ? "server" : "scripted demo";
   document.getElementById("legend-asr").textContent = `(${effectiveStt() === "deepgram" ? "Deepgram" : "browser"})`;
-  document.getElementById("legend-llm").textContent = llmName ? `(${llmName})` : "";
+  document.getElementById("legend-llm").textContent = `(${llmName})`;
   document.getElementById("legend-tts").textContent = `(${v.startsWith("el:") ? "ElevenLabs" : v.startsWith("dg:") ? "Deepgram" : v === "browser" ? "browser" : "OpenAI"})`;
-}
-
-function syncKeyBadges() {
-  for (const badge of els.settingsDialog.querySelectorAll(".key-badge")) {
-    const set = Boolean(document.getElementById(badge.dataset.for).value.trim());
-    badge.classList.toggle("is-set", set);
-    badge.textContent = set ? "✓ Key added" : "";
-  }
-}
-
-function setupEyeButtons() {
-  for (const btn of els.settingsDialog.querySelectorAll(".eye-btn")) {
-    const input = document.getElementById(btn.dataset.for);
-    const show = (on) => {
-      input.type = on ? "text" : "password";
-      btn.setAttribute("aria-pressed", String(on));
-      btn.innerHTML = svg(on ? BTN_ICONS.eyeOff : BTN_ICONS.eye);
-    };
-    show(false);
-    btn.addEventListener("click", () => show(input.type === "password"));
-    input.addEventListener("input", syncKeyBadges);
-    els.settingsDialog.addEventListener("close", () => show(false));
-  }
-}
-
-function syncProviderFields() {
-  const p = config.providers.find((x) => x.id === els.setProvider.value);
-  const needsKey = p?.needs_key !== false;
-  els.setKeyRow.hidden = !needsKey;
-  els.setKeySection.textContent = `${p ? p.label.replace(/ \(.*\)/, "") : "Provider"} credentials`;
-  els.setKey.required = needsKey;
-  els.setModel.placeholder = p?.default_model || "";
-  if (p?.key_url) {
-    els.setKeyLink.href = p.key_url;
-    els.setKeyLink.textContent = `Get a ${p.label.replace(/ \(.*\)/, "")} key`;
-    els.setKeyLink.hidden = false;
-  } else {
-    els.setKeyLink.hidden = true;
-  }
 }
 
 async function openSettings() {
   const s = loadLlmSettings();
-  els.setProvider.innerHTML = config.providers.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join("");
-  els.setProvider.value = s?.provider || "openai";
-  els.setKey.value = s?.apiKey || "";
+  draft = { ...loadConnectorKeys() };
+  sel = { stt: effectiveStt(), llm: s?.provider ?? freeDefault("llm"), tts: ttsOf(effectiveVoice()) };
+  voice = effectiveVoice();
   els.setModel.value = s?.model || "";
   els.setRemember.checked = isRemembered();
-  const sp = loadSpeechSettings();
-  els.setStt.value = sp.stt;
-  els.setDgKey.value = sp.deepgramKey;
-  els.setElKey.value = sp.elevenKey;
-  renderVoiceOptions(loadVoice());
-  if (sp.elevenKey) loadElevenVoices(sp.elevenKey).then(() => renderVoiceOptions(els.setVoice.value));
-  // Adding a key is a strong hint: switch to that engine (still changeable before saving).
-  els.setDgKey.oninput = () => {
-    if (!els.setDgKey.value.trim()) return;
-    els.setStt.value = "deepgram";
-    if (els.setVoice.value === "browser") els.setVoice.value = DEFAULT_DEEPGRAM_VOICE;
-  };
-  els.setElKey.onchange = () => {
-    const key = els.setElKey.value.trim();
-    if (!key) return;
-    if (!els.setVoice.value.startsWith("el:")) els.setVoice.value = DEFAULT_ELEVEN_VOICE;
-    loadElevenVoices(key).then(() => renderVoiceOptions(els.setVoice.value));
-  };
-  syncProviderFields();
-  syncKeyBadges();
+  renderStages();
+  if (draft.elevenlabs) loadElevenVoices(draft.elevenlabs).then(renderVoiceSelect);
   els.setLiveNote.classList.toggle("hidden", !session?.active);
   els.settingsDialog.showModal();
   const result = await new Promise((r) => els.settingsDialog.addEventListener("close", () => r(els.settingsDialog.returnValue), { once: true }));
   if (result === "save") {
-    const provider = els.setProvider.value;
-    const isDemo = provider === "demo";
-    saveLlmSettings(
-      { provider, apiKey: isDemo ? "" : els.setKey.value.trim(), model: isDemo ? "" : els.setModel.value.trim() },
-      els.setRemember.checked,
-    );
-    saveVoice(els.setVoice.value);
-    saveSpeechSettings(
-      { stt: els.setStt.value, deepgramKey: els.setDgKey.value.trim(), elevenKey: els.setElKey.value.trim() },
-      els.setRemember.checked,
-    );
+    saveConnectors({ keys: draft, llm: sel.llm, model: els.setModel.value.trim(), stt: sel.stt, voice }, els.setRemember.checked);
     setBanner("");
   } else if (result === "clear") {
     clearLlmSettings();
@@ -518,15 +616,11 @@ async function openSettings() {
 
 async function startCall() {
   setBanner("");
-  if (!hasUsableLlm() && !(await openSettings())) {
-    setBanner("Add an API key (or choose the scripted demo) in AI settings to start a call.");
-    return;
-  }
   if (!(await ensureAccessCode())) return;
   const speech = loadSpeechSettings();
   const { stt, tts } = createSpeechProviders(agent.languages.find((l) => l.code === agent.default_language).speech_locale, {
     voice: effectiveVoice(),
-    getHeaders: () => ({ ...llmHeaders(), ...(sessionStorage.getItem("demoCode") ? { "X-Demo-Code": sessionStorage.getItem("demoCode") } : {}) }),
+    getHeaders: () => ({ ...openAiTtsHeaders(), ...(sessionStorage.getItem("demoCode") ? { "X-Demo-Code": sessionStorage.getItem("demoCode") } : {}) }),
     onFallback: (why) => setBanner(`Natural voice unavailable (${why}). Using the browser voice.`),
     stt: effectiveStt(speech),
     deepgramKey: speech.deepgramKey,
@@ -534,7 +628,7 @@ async function startCall() {
     getStream: () => orb.stream,
     onSttFallback: (why) => setBanner(`Deepgram unavailable (${why}). Using the browser's speech recognition.`),
   });
-  session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => llmHeaders() });
+  session = new VoiceSession({ agent, stt, tts, orb, ui, getAccessCode: () => sessionStorage.getItem("demoCode"), getHeaders: () => turnHeaders() });
   if (new URLSearchParams(location.search).has("debug")) window.__session = session;
   agentBubbles = new Map();
   pipeline.clear();
@@ -609,8 +703,7 @@ async function boot() {
   const syncTools = () => els.log.classList.toggle("show-tool-logs", els.showTools.checked);
   els.showTools.addEventListener("change", syncTools);
   syncTools();
-  setupEyeButtons();
-  els.setProvider.addEventListener("change", syncProviderFields);
+  els.setVoice.addEventListener("change", () => (voice = els.setVoice.value));
   els.form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = els.input.value.trim();

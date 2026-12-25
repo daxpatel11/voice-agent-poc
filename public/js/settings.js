@@ -18,8 +18,10 @@ export function saveLlmSettings(settings, remember) {
 }
 
 export function clearLlmSettings() {
-  sessionStorage.removeItem(KEY);
-  localStorage.removeItem(KEY);
+  for (const k of [KEY, CONN_KEY]) {
+    sessionStorage.removeItem(k);
+    localStorage.removeItem(k);
+  }
   sessionStorage.removeItem(SPEECH_KEY);
   localStorage.removeItem(SPEECH_KEY);
 }
@@ -74,7 +76,54 @@ export const DEEPGRAM_VOICES = [
 export const DEFAULT_DEEPGRAM_VOICE = `dg:${DEEPGRAM_VOICES[0].id}`;
 
 export function isRemembered() {
-  return localStorage.getItem(KEY) !== null;
+  return localStorage.getItem(KEY) !== null || localStorage.getItem(CONN_KEY) !== null;
+}
+
+// ---------- Connectors: one API key per vendor ----------------------------------------
+// The dialog lets the user connect any number of vendors, then pick which one does each job
+// (brain = LLM, ears = speech recognition, voice = text-to-speech). Nothing connected is fine:
+// the scripted demo brain plus the browser's own speech is the default.
+const CONN_KEY = "connectorKeys";
+
+/** Speech-only vendors. LLM vendors come from the server's presets (/api/config providers). */
+export const SPEECH_CONNECTORS = [
+  { id: "deepgram", label: "Deepgram", caps: ["STT", "TTS"], blurb: "Nova-3 streaming recognition + Aura-2 voices", key_url: "https://console.deepgram.com/" },
+  { id: "elevenlabs", label: "ElevenLabs", caps: ["TTS"], blurb: "Natural streaming voices", key_url: "https://elevenlabs.io/app/settings/api-keys" },
+];
+
+/** {vendorId: key}. Falls back to keys saved by older versions (llmSettings / speechSettings). */
+export function loadConnectorKeys() {
+  const llm = loadLlmSettings();
+  const sp = loadSpeechSettings();
+  const keys = { deepgram: sp.deepgramKey || "", elevenlabs: sp.elevenKey || "" };
+  if (llm?.provider && llm.apiKey) keys[llm.provider] = llm.apiKey;
+  try {
+    const raw = sessionStorage.getItem(CONN_KEY) || localStorage.getItem(CONN_KEY);
+    if (raw) Object.assign(keys, JSON.parse(raw));
+  } catch {
+    /* corrupt entry: use what we derived */
+  }
+  return keys;
+}
+
+/**
+ * Saves the connected keys and the per-job choices. llmSettings / speechSettings are written too, so the
+ * code that builds request headers and speech providers doesn't need to know about connectors.
+ * llm: a provider preset id ("demo", "openai", ...) or "" for the server's own LLM.
+ */
+export function saveConnectors({ keys, llm, model, stt, voice }, remember) {
+  const clean = Object.fromEntries(Object.entries(keys).filter(([, v]) => v));
+  clearLlmSettings();
+  const store = remember ? localStorage : sessionStorage;
+  store.setItem(CONN_KEY, JSON.stringify(clean));
+  if (llm) store.setItem(KEY, JSON.stringify({ provider: llm, apiKey: llm === "demo" ? "" : clean[llm] || "", model: llm === "demo" ? "" : model }));
+  saveSpeechSettings({ stt, deepgramKey: clean.deepgram || "", elevenKey: clean.elevenlabs || "" }, remember);
+  saveVoice(voice);
+}
+
+/** Headers that let /api/tts use the user's own OpenAI key, whichever LLM is the brain. */
+export function openAiTtsHeaders(keys = loadConnectorKeys()) {
+  return keys.openai ? { "X-LLM-Provider": "openai", "X-LLM-Key": keys.openai } : {};
 }
 
 /** Headers for /turn. Empty when the user hasn't configured anything (server config is used). */
@@ -99,7 +148,7 @@ export function saveVoice(voice) {
   localStorage.setItem(VOICE_KEY, voice);
 }
 
-/** True if /api/tts can voice: the user has their own OpenAI key, or the server has one. */
-export function openAiVoiceAvailable(serverTtsAvailable, settings = loadLlmSettings()) {
-  return Boolean(serverTtsAvailable) || (settings?.provider === "openai" && Boolean(settings.apiKey));
+/** True if /api/tts can voice: the user has connected OpenAI, or the server has a key. */
+export function openAiVoiceAvailable(serverTtsAvailable, keys = loadConnectorKeys()) {
+  return Boolean(serverTtsAvailable) || Boolean(keys.openai);
 }

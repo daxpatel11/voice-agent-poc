@@ -60,6 +60,26 @@
   .eye-btn { @apply absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-slate-600 hover:bg-slate-100; }
   .key-badge { @apply hidden shrink-0 items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800; }
   .key-badge.is-set { @apply inline-flex; }
+  .stage-title { @apply flex items-center gap-1.5 text-sm font-semibold text-slate-900; }
+  .stage-help { @apply mb-2 text-xs text-slate-600; }
+  .stage-grid { @apply grid gap-3 sm:grid-cols-2 lg:grid-cols-3; }
+  .conn-card { @apply flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-3 transition-colors; }
+  .conn-card.is-active { @apply border-2 border-emerald-500 bg-emerald-50/50 p-[11px]; }
+  .conn-logo { @apply grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xs font-bold; }
+  .active-badge { @apply inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700; }
+  .use-btn { @apply flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50; }
+  .use-btn:has(input:focus-visible) { @apply ring-2 ring-[#0067a0] ring-offset-1; }
+  .use-btn:has(input:checked) { @apply border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700; }
+  .use-btn:has(input:disabled) { @apply cursor-not-allowed border-dashed text-slate-500 hover:bg-white; }
+  .radio-dot { @apply h-3.5 w-3.5 rounded-full border-2 border-current; }
+  .use-btn:has(input:checked) .radio-dot { @apply border-white bg-white ring-2 ring-inset ring-emerald-600; }
+  .key-line { @apply flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs; }
+  .key-input { @apply min-w-0 flex-1 bg-transparent py-0.5 font-mono text-xs text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400; }
+  .key-line:focus-within { @apply border-[#0067a0] ring-1 ring-[#0067a0]; }
+  .active-badge[hidden], .key-state[hidden] { display: none; }
+  .key-line .key-input:focus-visible { outline: none; box-shadow: none; }
+  .eye-sm { @apply grid h-6 w-6 shrink-0 place-items-center rounded text-slate-500 hover:bg-slate-200; }
+  .key-state { @apply inline-flex shrink-0 items-center gap-0.5 rounded border border-emerald-300 bg-white px-1.5 py-px font-medium text-emerald-700; }
 }
 
 /* ---------- Pipeline: one bar per turn on a shared seconds axis ---------- */
