@@ -167,6 +167,7 @@ Unknown tool names fail at startup.
 ## Guardrails
 
 - **Opt-out** ("stop calling", "opt out", "don't call me again"…) is handled deterministically before the LLM. The call ends politely.
+- **No pressure**: if the member declines, wants to order on their own, or says later, Natalie stops the walkthrough, thanks them, says she looks forward to their next shopping trip and ends the call (`end_call` reason `self_serve` / `not_now`). At most one gentle reminder of the benefit, and no invented urgency or deadlines.
 - **Card data** (card numbers, CVV, one-time codes) is redacted before it reaches the LLM. Natalie asks the member to pay in the app instead.
 - **English only**: asked for another language, Natalie politely says she can only speak English for now.
 - **Stays on topic**: small talk and compliments get a brief, warm reply, then she returns to the order. Off-topic requests are redirected.

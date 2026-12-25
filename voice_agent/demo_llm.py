@@ -31,6 +31,7 @@ CART_LINES = [
 CART_STEP_TOOLS = {1: "get_cart", 2: "get_offer", 8: "place_order"}
 
 _NEGATIVE = re.compile(r"\b(no|not now|busy|later)\b", re.I)
+_SELF_SERVE = re.compile(r"\b(myself|on my own|i(?:'ll| will) (?:do|order|buy|finish|handle) it|i know how|offline|in the club)\b", re.I)
 _OFF_TOPIC = re.compile(r"\b(weather|football|joke|movie|news|politics)\b", re.I)
 _HUMAN = re.compile(r"\b(human|person|representative|real agent)\b", re.I)
 
@@ -92,6 +93,12 @@ def _cart_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[
             return []
         facts[{"get_cart": "cart", "get_offer": "offer", "place_order": "order"}.get(name, name)] = result
     else:
+        if 1 <= step < 8 and _SELF_SERVE.search(last_user or ""):
+            return _say(
+                "Totally fair! The deal's waiting in your cart whenever you're ready. Thanks so much for your time, "
+                "and we look forward to seeing you on your next shopping trip!",
+                _end("self_serve"),
+            )
         if 1 <= step < 8 and _is_negative(last_user):
             line = "No problem! I'll call you another time." if step == 1 else "No problem at all! I'll send you a reminder later."
             return _say(line + " Have a great day!", _end("not_now"))

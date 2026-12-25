@@ -63,6 +63,19 @@ def test_no_or_not_now_closes_politely(client, answer):
     assert c.state["orders"] == []
 
 
+@pytest.mark.parametrize("answer", ["No. I will do it myself.", "I know how to order it, I'll do it after this call"])
+def test_doing_it_themselves_closes_warmly_without_pushing(client, answer):
+    c = Conversation(client)
+    c.say()
+    c.say("Sure")
+    c.say("Yes, tell me")
+    c.say("Yes")  # agreed to order; Natalie asks them to open the app
+    reply = c.say(answer)
+    assert c.state["ended"] and c.state["end_reason"] == "self_serve"
+    assert "next shopping trip" in reply and "cart icon" not in reply
+    assert c.state["orders"] == []
+
+
 def test_off_topic_is_deflected_and_script_resumes(client):
     c = Conversation(client)
     c.say()

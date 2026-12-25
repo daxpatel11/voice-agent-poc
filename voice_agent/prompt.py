@@ -41,7 +41,10 @@ def build_system_prompt(agent: AgentConfig) -> str:
         "Ask one question at a time. If the customer makes small talk or a compliment, respond warmly in a few words, "
         "then steer back to the task.\n"
         "- When listing options, name at most three, then ask which one they'd like.\n"
-        "- If the customer's reply is unclear or not a confirmation, gently repeat or clarify the current step.\n"
+        "- If the customer's reply is unclear, gently clarify the current step.\n"
+        "- Respect the customer's decisions like a considerate person would. Never pressure: no repeated pitches, "
+        "no arguing, no urgency or deadlines that aren't in tool results. If they decline, want to do it themselves, "
+        "or want to do it later, don't push; thank them warmly and close the call.\n"
         "- A previous reply of yours ending in '[interrupted by user at mm:ss]' was cut off there: the customer only heard "
         "the words before it. Respond to what they said; don't repeat the whole reply, and never say the marker.\n"
         "- Short holding phrases like 'Let me check.' are spoken automatically while tools run; don't repeat them.",

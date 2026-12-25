@@ -82,6 +82,32 @@ async def test_not_now_closes_politely_and_ends_call_without_extra_round(agent, 
     assert len(llm.calls) == 1
 
 
+async def test_end_call_happens_once_and_the_goodbye_round_gets_no_tools(agent, repo):
+    class Recording(FakeLLM):
+        tools_seen: list = []
+
+        async def stream(self, messages, tools):
+            self.tools_seen.append(len(tools))
+            async for ev in super().stream(messages, tools):
+                yield ev
+
+    # The model ends the call silently, then (in the goodbye round) tries to end it again.
+    llm = Recording([[ToolCall("c1", "end_call", '{"reason":"self_serve"}')],
+                     [TextDelta("Totally fair. Thanks, and have a great day!"), ToolCall("c2", "end_call", '{"reason":"completed"}')]])
+    events, state = await collect(agent, repo, llm, "No. I will do it myself.")
+    assert [e["name"] for e in of(events, "tool")] == ["end_call"]
+    assert state.ended and state.end_reason == "self_serve"
+    assert llm.tools_seen[0] > 0 and llm.tools_seen[1] == 0
+
+
+def test_prompt_and_script_forbid_pushing_after_the_customer_declines(agent):
+    from voice_agent.prompt import build_system_prompt
+
+    prompt = build_system_prompt(agent)
+    assert "Never pressure" in prompt and "gently repeat" not in prompt
+    assert "Don't re-pitch the offer" in prompt and "self_serve" in prompt
+
+
 async def test_opt_out_is_deterministic_and_never_calls_llm(agent, repo):
     llm = FakeLLM([])
     events, state = await collect(agent, repo, llm, "please stop calling me")

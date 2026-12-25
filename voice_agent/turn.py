@@ -182,7 +182,8 @@ async def run_turn(
                 calls: list[ToolCall] = []
                 span: dict[str, Any] = {"kind": "llm", "name": f"LLM round {sum(sp['kind'] == 'llm' for sp in spans) + 1}", "start_ms": ms(), "first_token_ms": None}
                 spans.append(span)
-                async for ev in llm.stream(messages, tool_schemas):
+                # After end_call the model may only say goodbye: no tools, so it can't end the call twice.
+                async for ev in llm.stream(messages, [] if state.ended else tool_schemas):
                     if span["first_token_ms"] is None:
                         span["first_token_ms"] = ms()
                     if isinstance(ev, TextDelta):
@@ -222,6 +223,9 @@ async def run_turn(
                 )
                 for call in calls:
                     args = call.parsed_args()
+                    if call.name == "end_call" and "end_call" in tools_used:
+                        messages.append({"role": "tool", "tool_call_id": call.id, "content": '{"ok": true, "note": "Already ending."}'})
+                        continue
                     tool = tools.get(call.name)
                     tool_span = {"kind": "tool", "name": call.name, "start_ms": ms()}
                     try:
