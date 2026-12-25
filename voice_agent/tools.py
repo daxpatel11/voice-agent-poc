@@ -330,7 +330,7 @@ CONTROL_TOOLS: dict[str, Tool] = {
     for t in [
         Tool(
             "end_call",
-            "End the call. Use after closing, on 'not now', when the customer will do it themselves (self_serve), or immediately on opt-out.",
+            "End the call, in the same reply as your goodbye. Only after asking if there's anything else and hearing no (skip that question on opt-out, when they're busy or need to go, or when they already said goodbye). Reasons: completed, not_now, self_serve (they'll do it themselves), declined, opt_out, handoff.",
             {
                 "type": "object",
                 "properties": {"reason": {"type": "string", "enum": ["completed", "not_now", "self_serve", "declined", "opt_out", "handoff"]}},

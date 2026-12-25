@@ -128,6 +128,7 @@ def test_prompt_asks_to_clarify_garbled_replies_before_ending(agent):
 
     prompt = build_system_prompt(agent)
     assert "clarifying question instead of guessing or ending the call" in prompt
+    assert "ask if there's anything else you can help with" in prompt
     assert "interrupted by user" not in prompt
 
 

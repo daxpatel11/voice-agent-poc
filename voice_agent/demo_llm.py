@@ -15,6 +15,8 @@ from .llm import LLMEvent, TextDelta, ToolCall
 from .prompt import FACTS_MARKER, split_call_context
 
 DEFLECT = "I can only help with your order today."
+ANYTHING_ELSE = "Is there anything else I can help you with today?"
+WHAT_ELSE = "Sure! What else can I help you with?"
 
 CART_LINES = [
     "Hi! I'm Natalie from Sam's Club. Do you have a couple of minutes to chat?",
@@ -25,14 +27,16 @@ CART_LINES = [
     "Awesome. Now tap Check out. Got it?",
     "Almost there! Would you like to pay in full or use monthly payments? You'll enter payment details only in the app.",
     "Got it! Go ahead and finish the payment in the app. Let me know once it's done.",
-    "Perfect! You're all set. Your {item} will arrive {eta}. Is there anything else I can help you with?",
-    "Thanks so much for your time! Have a wonderful day!",
+    "Perfect! You're all set. Your {item} will arrive {eta}. " + ANYTHING_ELSE,
 ]
+GOODBYE = "Thanks so much for your time, and we look forward to seeing you on your next shopping trip. Have a wonderful day!"
 CART_STEP_TOOLS = {1: "get_cart", 2: "get_offer", 8: "place_order"}
 
 _NEGATIVE = re.compile(r"\b(no|not now|busy|later)\b", re.I)
 _SELF_SERVE = re.compile(r"\b(myself|on my own|i(?:'ll| will) (?:do|order|buy|finish|handle) it|i know how|offline|in the club)\b", re.I)
 _OFF_TOPIC = re.compile(r"\b(weather|football|joke|movie|news|politics)\b", re.I)
+_NOTHING_ELSE = re.compile(r"\b(no|nope|nah|nothing|that'?s (?:all|it)|that is all|i'?m good|all good|all set|bye|goodbye)\b", re.I)
+_BUSY = re.compile(r"\b(busy|in a meeting|driving|(?:got|have|need) to go|gotta go)\b", re.I)
 _HUMAN = re.compile(r"\b(human|person|representative|real agent)\b", re.I)
 
 
@@ -93,15 +97,17 @@ def _cart_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[
             return []
         facts[{"get_cart": "cart", "get_offer": "offer", "place_order": "order"}.get(name, name)] = result
     else:
+        last_agent = next((m["content"] for m in reversed(messages) if _said(m)), "")
+        if ANYTHING_ELSE in last_agent or WHAT_ELSE in last_agent:  # wrapping up: close once they need nothing else
+            if _NOTHING_ELSE.search(last_user or ""):
+                return _say(GOODBYE, _end(_end_reason(facts, users)))
+            return _say(WHAT_ELSE)
         if 1 <= step < 8 and _SELF_SERVE.search(last_user or ""):
-            return _say(
-                "Totally fair! The deal's waiting in your cart whenever you're ready. Thanks so much for your time, "
-                "and we look forward to seeing you on your next shopping trip!",
-                _end("self_serve"),
-            )
+            return _say(f"Totally fair! The deal's waiting in your cart whenever you're ready. {ANYTHING_ELSE}")
         if 1 <= step < 8 and _is_negative(last_user):
-            line = "No problem! I'll call you another time." if step == 1 else "No problem at all! I'll send you a reminder later."
-            return _say(line + " Have a great day!", _end("not_now"))
+            if step == 1 or _BUSY.search(last_user):  # busy people get a quick goodbye, no extra question
+                return _say("No problem! I'll call you another time. Have a great day!", _end("not_now"))
+            return _say(f"No problem at all! I'll send you a reminder later. {ANYTHING_ELSE}")
         guard = _common_guards(last_user, CART_LINES[max(step - 1, 0)].split(". ")[-1])
         if guard:
             return guard
@@ -113,7 +119,13 @@ def _cart_script(messages: list[dict[str, Any]], facts: dict[str, Any]) -> list[
         return []
     offer = facts.get("offer") or {}
     text = CART_LINES[step].format(item=_cart_item(facts), savings=_num(offer.get("instant_savings", 0)), eta=_eta(facts))
-    return _say(text, _end("completed")) if step == len(CART_LINES) - 1 else _say(text)
+    return _say(text)
+
+
+def _end_reason(facts: dict[str, Any], users: list[str]) -> str:
+    if facts.get("order") or facts.get("orders"):
+        return "completed"
+    return "self_serve" if any(_SELF_SERVE.search(u) for u in users) else "not_now"
 
 
 def _is_negative(text: str) -> bool:
