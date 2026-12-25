@@ -216,6 +216,23 @@ def test_pause_and_resume(page):
     expect(agent_bubbles(page)).to_have_count(2)
 
 
+def test_mute_stops_listening_until_unmuted(page):
+    mute = page.get_by_role("button", name="Mute")
+    expect(mute).to_be_disabled()
+    page.get_by_role("button", name="Start a call with Natalie").click()
+    wait_listening(page)
+    mute.click()
+    expect(mute).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("() => !window.__rec.running")
+    expect(page.locator("#call-meta")).to_contain_text("Muted")
+    page.get_by_label("Type a reply instead of speaking").fill("Sure")  # typing still works while muted
+    page.get_by_role("button", name="Send").click()
+    expect(agent_bubbles(page)).to_have_count(2)
+    mute.click()
+    expect(mute).to_have_attribute("aria-pressed", "false")
+    page.wait_for_function("() => window.__rec && window.__rec.running")
+
+
 def test_order_assistant_voice_order_with_change_of_mind(page):
     page.get_by_role("button", name="Order Assistant").click()
     expect(page.locator(".live-badge")).to_have_count(0)
@@ -535,7 +552,7 @@ def test_streaming_call_uses_deepgram_and_elevenlabs(quiet_browser, base_url):
     expect(page.locator("#transcript .bubble-user").last).to_contain_text("Sure", timeout=1000)
     expect(agent_bubbles(page)).to_have_count(2)
     html = page.content()
-    assert "Mic · ASR · Deepgram" in html and "TTS · ElevenLabs" in html
+    assert "ASR (Deepgram)" in html and "TTS (ElevenLabs)" in html
     ctx.close()
 
 
@@ -619,6 +636,6 @@ def test_deepgram_aura_voice_needs_only_the_deepgram_key(quiet_browser, base_url
     assert "model=aura-2-thalia-en" in vendors.speak_urls[0] and "encoding=linear16" in vendors.speak_urls[0]
     assert any("Natalie" in t for t in vendors.speak_texts)
     assert page.evaluate("window.__spoken.length") == 0  # Aura spoke, not the browser voice
-    assert "TTS · Deepgram" in page.content()
+    assert "TTS (Deepgram)" in page.content()
     ctx.close()
 

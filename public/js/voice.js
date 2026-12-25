@@ -51,6 +51,8 @@ export class VoiceSession {
     this.state = null;
     this.status = "idle";
     this.paused = false;
+    this.muted = false;
+    this.withMic = false;
     this.ended = false;
     this._queue = [];
     this._speakingNow = null;
@@ -89,7 +91,8 @@ export class VoiceSession {
   async start({ withMic = true } = {}) {
     this.reset();
     this._setStatus("thinking");
-    if (withMic && this.stt.supported) {
+    this.withMic = withMic && this.stt.supported;
+    if (this.withMic) {
       this.stt.setLocale(this.locale);
       this.stt.start();
       this.vad?.start();
@@ -111,12 +114,30 @@ export class VoiceSession {
   resume() {
     if (!this.paused || this.ended) return;
     this.paused = false;
-    if (this.stt.supported) {
+    if (this.withMic && !this.muted) {
       this.stt.setLocale(this.locale);
       this.stt.start();
       this.vad?.start();
     }
     this._setStatus(this._streamDone ? "listening" : "thinking");
+  }
+
+  /** Mute: stop listening (STT + VAD) while the agent keeps talking; typing still works. Unmute listens again. */
+  setMuted(muted) {
+    if (!this.active || !this.withMic || this.muted === muted) return;
+    this.muted = muted;
+    this.orb.stream?.getAudioTracks().forEach((t) => (t.enabled = !muted));
+    if (muted) {
+      this.stt.stop();
+      this.vad?.stop();
+      this._clearEos();
+      this._utterance = this._partial = "";
+      this._uttStartAt = this._lastFinalAt = null;
+    } else if (!this.paused) {
+      this.stt.setLocale(this.locale);
+      this.stt.start();
+      this.vad?.start();
+    }
   }
 
   end(reason = "user") {
@@ -162,7 +183,7 @@ export class VoiceSession {
   }
 
   _onPartial(text) {
-    if (this.paused || this.ended || this._isEcho(text)) return;
+    if (this.paused || this.muted || this.ended || this._isEcho(text)) return;
     this._uttStartAt ??= now();
     this._bargeIn();
     this._partial = text;
@@ -175,7 +196,7 @@ export class VoiceSession {
   _onFinal(text) {
     const echo = !text || this._isEcho(text);
     this._segEcho = null;
-    if (this.paused || this.ended || echo) return;
+    if (this.paused || this.muted || this.ended || echo) return;
     this._uttStartAt ??= now();
     this._lastFinalAt = now();
     this._bargeIn();
@@ -189,7 +210,7 @@ export class VoiceSession {
 
   /** The STT service says the user finished their turn (Deepgram speech_final / UtteranceEnd). */
   _onEndOfTurn() {
-    if (this.paused || this.ended) return;
+    if (this.paused || this.muted || this.ended) return;
     if (!this._utterance && this._partial) this._onFinal(this._partial); // UtteranceEnd without a final
     if (this._utterance) this._endpoint();
   }
@@ -223,7 +244,7 @@ export class VoiceSession {
 
   /** The VAD heard sustained voice over the agent: stop playback now, confirm once words arrive. */
   _onVadSpeech() {
-    if (this.paused || this.ended || this._held || !this._speakingNow) return;
+    if (this.paused || this.muted || this.ended || this._held || !this._speakingNow) return;
     this._held = { items: [this._speakingNow, ...this._queue], t: now(), at: this.ui.callTime?.() ?? null };
     this._queue = [];
     this._speakingNow = null;

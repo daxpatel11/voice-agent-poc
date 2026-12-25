@@ -3,113 +3,200 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Voice Agents · Sam's Club (demo)</title>
-  <meta name="description" content="Browser-based voice agent demo for Sam's Club: Cart Recovery and Order Assistant with Natalie." />
+  <title>Sam's Club · Voice AI Sandbox (demo)</title>
+  <meta name="description" content="Browser-based voice agent sandbox for Sam's Club: Cart Recovery and Order Assistant with Natalie. Fake data." />
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body class="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white text-slate-900 antialiased">
+<body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
   <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:shadow">Skip to content</a>
 
-  <header class="mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
-    <div class="flex items-center gap-2">
-      <span class="text-2xl font-bold tracking-tight text-[#0067a0]">Sam's Club</span>
-      <span class="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">Voice Agents</span>
-    </div>
-    <div class="flex items-center gap-4">
-      <p class="hidden text-sm text-slate-600 md:block">Demo · fake data · best in Chrome/Edge with headphones</p>
-      <button type="button" id="settings-btn" class="flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50">
-        <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"/></svg>
-        <span id="settings-label">AI settings</span>
-      </button>
+  <!-- Header: brand, environment chips, API configuration -->
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-[92rem] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex flex-wrap items-center gap-3">
+        <svg aria-hidden="true" viewBox="0 0 32 32" class="h-8 w-8"><path d="M16 1.5 30.5 16 16 30.5 1.5 16z" fill="#0067a0"/><path d="M16 8.5 23.5 16 16 23.5 8.5 16z" fill="#fff"/><path d="M16 12.5 19.5 16 16 19.5 12.5 16z" fill="#0067a0"/></svg>
+        <p class="text-lg font-bold tracking-tight text-slate-900">Sam's Club <span aria-hidden="true" class="text-slate-400">•</span> <span class="font-semibold">Voice AI Sandbox</span></p>
+        <span class="chip border-slate-300 bg-slate-50 font-semibold uppercase tracking-wide text-slate-700">Internal dev sandbox</span>
+        <span id="conn-chip" class="chip border-slate-300 bg-slate-50 text-slate-700"><span class="dot bg-slate-400" aria-hidden="true"></span> Connecting…</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="chip hidden border-slate-300 bg-white text-slate-700 2xl:inline-flex">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>
+          Headphones recommended • Best in Chrome/Edge
+        </span>
+        <button type="button" id="settings-btn" class="flex items-center gap-2.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-left text-sm hover:bg-slate-50">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0 text-slate-600" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"/></svg>
+          <span class="flex flex-col leading-tight">
+            <span class="font-semibold text-slate-900">API Configuration</span>
+            <span id="settings-label" class="max-w-[15rem] truncate text-xs text-slate-600">AI settings</span>
+          </span>
+          <span id="key-status" class="chip ml-1 border-slate-200 bg-slate-50 text-slate-700"></span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main id="main" class="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
-    <div class="overflow-hidden rounded-2xl border-4 border-slate-200 bg-white shadow-sm">
-      <div class="grid grid-cols-1 lg:h-[38rem] lg:grid-cols-[18rem_1fr_28rem]">
+  <main id="main" class="mx-auto max-w-[92rem] px-4 py-4 sm:px-6">
+    <div class="grid grid-cols-1 gap-4 lg:h-[42rem] lg:grid-cols-3">
 
-        <!-- (1) Agents -->
-        <nav aria-labelledby="agents-heading" class="border-b border-slate-200 p-6 lg:border-b-0 lg:border-r">
-          <h2 id="agents-heading" class="border-b border-slate-200 pb-4 text-[15px] font-medium">Choose an agent</h2>
-          <ul id="agent-list" class="mt-4 space-y-1" role="list"></ul>
-        </nav>
+      <!-- (1) Agents + phone (placeholder) -->
+      <nav aria-labelledby="agents-heading" class="panel flex min-h-0 flex-col">
+        <h2 id="agents-heading" class="panel-title">Agent &amp; phone connectivity</h2>
+        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          <section class="card" aria-labelledby="active-agent-heading">
+            <h3 id="active-agent-heading" class="flex items-center gap-2 text-[15px] font-semibold"><span class="dot bg-emerald-500" aria-hidden="true"></span> Active agent</h3>
+            <div id="active-agent" class="mt-3 flex items-start gap-3 rounded-lg border border-slate-200 p-3"></div>
+            <h3 class="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-600">Choose an agent</h3>
+            <ul id="agent-list" class="mt-1 space-y-0.5" role="list"></ul>
+          </section>
 
-        <!-- (2) Call -->
-        <section aria-labelledby="agent-title" class="dotted relative flex flex-col items-center justify-center gap-6 bg-slate-50 px-6 py-10">
-          <h1 id="agent-title" class="text-lg font-medium">Loading…</h1>
+          <section class="card" aria-labelledby="phone-heading" aria-describedby="phone-soon">
+            <div class="flex items-start justify-between gap-2">
+              <h3 id="phone-heading" class="flex items-center gap-2 text-[15px] font-semibold uppercase tracking-wide">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 text-emerald-700" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+                Test via phone call
+              </h3>
+              <span id="phone-soon" class="chip border-amber-300 bg-amber-50 font-semibold text-amber-900">Coming soon</span>
+            </div>
+            <p class="mt-1 text-sm text-slate-600">Call a number to test this agent on your phone.</p>
+            <div class="mt-3 space-y-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-slate-500">
+              <div>
+                <p class="text-xs font-semibold text-slate-600">Primary dial-in number</p>
+                <p class="font-mono text-lg">+1 (•••) •••-••••</p>
+                <p class="text-xs">Not provisioned yet: phone calls need a telephony provider.</p>
+              </div>
+              <div>
+                <label for="phone-input" class="text-xs font-semibold text-slate-600">Call my phone</label>
+                <div class="mt-1 flex gap-2">
+                  <input id="phone-input" type="tel" disabled placeholder="+1 (555) 012-3456" class="min-w-0 flex-1 cursor-not-allowed rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+                  <button type="button" disabled class="cursor-not-allowed rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium">Call my phone</button>
+                </div>
+              </div>
+              <p class="chip border-slate-300 bg-white text-slate-600">Phone line status: not connected</p>
+            </div>
+          </section>
+        </div>
+      </nav>
 
+      <!-- (2) Voice hub -->
+      <section aria-labelledby="agent-title" class="panel flex min-h-0 flex-col">
+        <h2 class="panel-title">Voice interaction hub</h2>
+        <div class="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6 text-emerald-700" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+          <div class="min-w-0">
+            <h1 id="agent-title" class="truncate text-[15px] font-semibold">Loading…</h1>
+            <p id="call-meta" class="text-xs text-slate-600">Ready to call</p>
+          </div>
+          <span id="lang-chip" class="chip ml-auto hidden border-slate-300 bg-white text-slate-700" title="Conversation language"></span>
+        </div>
+
+        <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
           <div id="orb" class="orb" data-mode="idle">
+            <svg class="orb-waves" aria-hidden="true" viewBox="0 0 800 120" preserveAspectRatio="none">
+              <g class="wave wave-1"><path d="M0 60 Q50 20 100 60 T200 60 T300 60 T400 60 T500 60 T600 60 T700 60 T800 60 T900 60 T1000 60 T1100 60 T1200 60 T1300 60 T1400 60 T1500 60 T1600 60"/></g>
+              <g class="wave wave-2"><path d="M0 60 Q100 95 200 60 T400 60 T600 60 T800 60 T1000 60 T1200 60 T1400 60 T1600 60"/></g>
+              <g class="wave wave-3"><path d="M0 60 Q40 40 80 60 T160 60 T240 60 T320 60 T400 60 T480 60 T560 60 T640 60 T720 60 T800 60 T880 60 T960 60 T1040 60 T1120 60 T1200 60 T1280 60 T1360 60 T1440 60 T1520 60 T1600 60"/></g>
+            </svg>
             <div class="orb-glow" aria-hidden="true"></div>
             <div class="orb-body" aria-hidden="true"><span></span><span></span><span></span></div>
-            <button id="call-btn" type="button" class="call-btn" disabled>Start Speaking</button>
           </div>
 
-          <div class="flex min-h-[3.5rem] flex-col items-center gap-1 text-center">
-            <p id="timer" role="timer" aria-live="off" class="hidden font-mono text-sm tabular-nums text-slate-700">00:00</p>
-            <p id="status" role="status" class="max-w-[16rem] text-sm text-slate-600"></p>
-          </div>
+          <p id="status" role="status" class="min-h-[1.5rem] max-w-sm text-center text-[15px] font-semibold text-slate-800"></p>
 
-          <div class="flex items-center gap-3">
-            <button id="end-btn" type="button" class="hidden rounded-full border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50">End call</button>
-            <span id="lang-chip" class="hidden rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-300" title="Conversation language"></span>
-          </div>
-          <p id="banner" role="alert" class="hidden max-w-sm rounded-lg bg-amber-50 px-3 py-2 text-center text-sm text-amber-900 ring-1 ring-amber-200"></p>
-        </section>
-
-        <!-- (3) Transcript -->
-        <section aria-labelledby="transcript-heading" class="flex h-[32rem] min-h-0 flex-col border-t lg:h-auto border-slate-200 p-6 lg:border-l lg:border-t-0">
-          <div class="flex items-center justify-between">
-            <h2 id="transcript-heading" class="text-[15px] font-medium">Live transcript</h2>
-            <span class="flex items-center gap-1.5 text-sm text-slate-700">
-              <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
-              <span id="persona-name">—</span>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button id="end-btn" type="button" class="btn hidden bg-rose-600 text-white hover:bg-rose-700">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              End call
+            </button>
+            <button id="call-btn" type="button" class="btn call-btn" disabled>Start Speaking</button>
+            <span id="timer-wrap" class="hidden items-center gap-1.5 text-sm text-slate-700">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span id="timer" role="timer" aria-live="off" class="hidden font-mono tabular-nums">00:00</span>
             </span>
           </div>
 
-          <div id="transcript-scroll" class="relative mt-3 min-h-0 flex-1 overflow-y-auto p-1" tabindex="0" aria-label="Conversation transcript">
-            <p id="transcript-empty" class="absolute inset-0 flex items-center justify-center text-center text-sm text-slate-600">The transcript will appear as the conversation begins.</p>
-            <ol id="transcript" role="log" aria-live="polite" aria-relevant="additions text" class="space-y-3"></ol>
-            <div id="partial" aria-hidden="true" class="mt-3 hidden"></div>
-          </div>
+          <p id="telemetry" class="chip hidden border-slate-300 bg-slate-50 text-slate-700" aria-live="off"></p>
+          <p id="banner" role="alert" class="hidden max-w-sm rounded-lg bg-amber-50 px-3 py-2 text-center text-sm text-amber-900 ring-1 ring-amber-200"></p>
+        </div>
 
-          <form id="text-form" class="mt-4 flex gap-2" autocomplete="off">
-            <label for="text-input" class="sr-only">Type a reply instead of speaking</label>
-            <input id="text-input" type="text" maxlength="500" placeholder="Type a reply…" disabled
-              class="min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm placeholder:text-slate-500 disabled:bg-slate-100" />
-            <button type="submit" id="send-btn" disabled class="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40">Send</button>
-          </form>
-          <label class="mt-3 flex items-center gap-2 text-xs text-slate-600">
-            <input id="show-tools" type="checkbox" class="h-4 w-4 rounded border-slate-400" checked />
-            Show tool calls in transcript
+        <div class="flex items-center justify-center gap-3 border-t border-slate-200 px-4 py-3">
+          <button id="mute-btn" type="button" aria-pressed="false" disabled class="btn-outline">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/><path class="mute-slash" d="M3 3l18 18"/></svg>
+            <span id="mute-label">Mute</span>
+          </button>
+          <button id="call-settings-btn" type="button" class="btn-outline">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            Call settings
+          </button>
+        </div>
+      </section>
+
+      <!-- (3) Transcript -->
+      <section aria-labelledby="transcript-heading" class="panel flex h-[36rem] min-h-0 flex-col lg:h-auto">
+        <h2 class="panel-title">Live transcript &amp; tool execution</h2>
+        <div class="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
+          <span id="persona-avatar" aria-hidden="true" class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-600 to-[#004b7a] text-sm font-semibold text-white">N</span>
+          <div class="min-w-0 flex-1">
+            <h3 id="transcript-heading" class="text-[15px] font-semibold">Live transcript</h3>
+            <p class="text-xs text-slate-600"><span id="persona-name">—</span> (AI agent)</p>
+          </div>
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input id="show-tools" type="checkbox" role="switch" class="switch" checked />
+            Show tool logs
           </label>
-        </section>
-      </div>
+        </div>
+
+        <div id="transcript-scroll" class="relative min-h-0 flex-1 overflow-y-auto px-4 py-3" tabindex="0" aria-label="Conversation transcript">
+          <p id="transcript-empty" class="absolute inset-0 flex items-center justify-center text-center text-sm text-slate-600">The transcript will appear as the conversation begins.</p>
+          <ol id="transcript" role="log" aria-live="polite" aria-relevant="additions text" class="space-y-3"></ol>
+          <div id="partial" aria-hidden="true" class="mt-3 hidden"></div>
+        </div>
+
+        <form id="text-form" class="border-t border-slate-200 p-3" autocomplete="off">
+          <div class="flex items-center gap-1 rounded-lg border border-slate-300 bg-white pr-1 focus-within:ring-2 focus-within:ring-indigo-600">
+            <label for="text-input" class="sr-only">Type a reply instead of speaking</label>
+            <input id="text-input" type="text" maxlength="500" placeholder="Type a reply or speak…" disabled
+              class="min-w-0 flex-1 rounded-lg border-0 bg-transparent px-3 py-2.5 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-0 disabled:cursor-not-allowed" />
+            <button type="submit" id="send-btn" disabled class="grid h-9 w-9 place-items-center rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-40">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+              <span class="sr-only">Send</span>
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
 
-    <details id="pipeline" open class="mt-6 rounded-2xl border-4 border-slate-200 bg-slate-50">
-      <summary class="cursor-pointer select-none px-6 py-4 text-[15px] font-medium">
-        Turn pipeline <span class="font-normal text-slate-600">· live timings for every turn (streaming vs batch)</span>
-      </summary>
-      <div class="px-6 pb-6">
-        <p class="text-sm text-slate-700">
-          Users feel <b>time to first audio</b>. Batch would wait for each stage to finish:
-          ASR → full LLM reply → TTS. Here, each stage starts on the previous stage's <i>first</i> output.
-          ASR streams partials while you speak, and the LLM streams sentences.
-          TTS speaks sentence 1 while the rest are still being generated.
-        </p>
-        <ul class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Legend">
-          <li><span class="legend-dot seg-endpoint"></span> endpoint (silence wait)</li>
-          <li><span class="legend-dot seg-asr"></span> ASR</li>
-          <li><span class="legend-dot seg-llm"></span> LLM (white tick = first token)</li>
-          <li><span class="legend-dot seg-tool"></span> tool call</li>
-          <li><span class="legend-dot seg-tts"></span> TTS</li>
-          <li><span class="legend-dot bg-rose-600"></span> first audio</li>
+    <!-- Pipeline telemetry -->
+    <section id="pipeline" aria-labelledby="pipeline-heading" class="panel mt-4">
+      <h2 id="pipeline-heading" class="panel-title">Real-time pipeline telemetry &amp; latency trace</h2>
+      <div class="p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-[15px] font-semibold">Turn pipeline timing analytics <span class="font-normal text-slate-600">• Real-time latency trace</span></h3>
+          <p id="pipeline-summary" class="chip hidden border-slate-300 bg-white text-slate-700" aria-live="polite"></p>
+        </div>
+        <ul class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700" aria-label="Legend">
+          <li><span class="legend-dot seg-endpoint"></span> Endpoint (silence)</li>
+          <li><span class="legend-dot seg-asr"></span> ASR <span id="legend-asr"></span></li>
+          <li><span class="legend-dot seg-llm"></span> LLM <span id="legend-llm"></span></li>
+          <li><span class="legend-dot seg-tool"></span> Tool call</li>
+          <li><span class="legend-dot seg-tts"></span> TTS <span id="legend-tts"></span></li>
+          <li><span class="legend-dot bg-sky-400"></span> First audio</li>
         </ul>
-        <p id="pipeline-summary" class="mt-3 text-sm" aria-live="polite"></p>
+        <details class="mt-2 text-sm text-slate-700">
+          <summary class="cursor-pointer select-none text-slate-600">Why streaming? (time to first audio)</summary>
+          <p class="mt-1 max-w-3xl">
+            Users feel <b>time to first audio</b>. Batch would wait for each stage to finish:
+            ASR → full LLM reply → TTS. Here, each stage starts on the previous stage's <i>first</i> output:
+            ASR streams partials while you speak, the LLM streams sentences, and TTS speaks sentence 1 while the
+            rest are still being generated. In each bar, the LLM's tail shows above the TTS where they overlap.
+          </p>
+        </details>
+        <div id="pipeline-axis" class="pipe-grid mt-3 hidden" aria-hidden="true"></div>
         <p id="pipeline-empty" class="mt-4 text-sm text-slate-600">Start a call. Each turn's timeline will appear here, newest first.</p>
-        <ol id="pipeline-list" class="mt-4 space-y-3"></ol>
+        <ol id="pipeline-list" class="mt-1 divide-y divide-slate-100"></ol>
       </div>
-    </details>
+    </section>
   </main>
 
   <dialog id="code-dialog" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">
@@ -124,58 +211,93 @@
     </form>
   </dialog>
 
-  <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40">
-    <form method="dialog" class="max-h-[90vh] w-[26rem] max-w-[90vw] space-y-4 overflow-y-auto p-6">
-      <h2 id="settings-title" class="text-base font-semibold">AI settings</h2>
-      <p class="text-sm text-slate-600">Use your own API key. It is saved only in this browser and sent with each request to this app's server, which passes it to the provider for that request. The server never stores or logs it.</p>
-      <div>
-        <label for="set-provider" class="block text-sm font-medium text-slate-800">Provider</label>
-        <select id="set-provider" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
-      </div>
-      <div id="set-key-row">
-        <label for="set-key" class="block text-sm font-medium text-slate-800">API key</label>
-        <input id="set-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-        <a id="set-key-link" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline"></a>
-      </div>
-      <div>
-        <label for="set-model" class="block text-sm font-medium text-slate-800">Model <span class="font-normal text-slate-500">(optional)</span></label>
-        <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-      </div>
-      <div>
-        <label for="set-voice" class="block text-sm font-medium text-slate-800">Agent voice</label>
-        <select id="set-voice" aria-describedby="set-voice-help" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"></select>
-        <p id="set-voice-help" class="mt-1 text-xs text-slate-600">Deepgram and ElevenLabs voices stream fastest and use the keys below. OpenAI voices need an OpenAI key. Otherwise the free browser voice is used.</p>
-      </div>
-      <fieldset class="space-y-3 rounded-xl border border-slate-200 p-3">
-        <legend class="px-1 text-sm font-medium text-slate-800">Streaming speech <span class="font-normal text-slate-500">(optional, lowest latency)</span></legend>
-        <p class="text-xs text-slate-600">These keys stay in this browser and go directly to Deepgram and ElevenLabs, not through this app's server. One Deepgram key covers both speech recognition and the Aura-2 voice.</p>
+  <dialog id="settings-dialog" aria-labelledby="settings-title" class="rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/50">
+    <form method="dialog" class="flex max-h-[92vh] w-[36rem] max-w-[94vw] flex-col">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
         <div>
-          <label for="set-stt" class="block text-sm font-medium text-slate-800">Speech recognition</label>
-          <select id="set-stt" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-            <option value="browser">Browser (free, Chrome/Edge only)</option>
-            <option value="deepgram">Deepgram Nova-3 (streaming, needs key)</option>
-          </select>
+          <h2 id="settings-title" class="text-lg font-semibold"><span aria-hidden="true">🔐</span> API Configuration &amp; AI Settings</h2>
+          <p class="mt-1 text-sm text-slate-600">Use your own API keys to run the voice agent. Keys are saved in your browser and never stored on our servers.</p>
+          <p id="set-live-note" class="mt-2 hidden rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">A call is in progress. Changes apply to your next call.</p>
         </div>
-        <div>
-          <label for="set-dg-key" class="block text-sm font-medium text-slate-800">Deepgram API key</label>
-          <input id="set-dg-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-          <a href="https://console.deepgram.com/" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline">Get a Deepgram key</a>
+        <button value="cancel" formnovalidate aria-label="Close" class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-slate-100">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+        <fieldset class="space-y-3">
+          <legend class="set-section">Provider &amp; agent voice</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label for="set-provider" class="set-label">Provider</label>
+              <select id="set-provider" class="set-input"></select>
+            </div>
+            <div>
+              <label for="set-model" class="set-label">Model <span class="font-normal text-slate-500">(optional)</span></label>
+              <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input font-mono" />
+            </div>
+          </div>
+          <div>
+            <label for="set-voice" class="set-label">Agent voice</label>
+            <select id="set-voice" aria-describedby="set-voice-help" class="set-input"></select>
+            <p id="set-voice-help" class="mt-1 text-xs text-slate-600">Deepgram and ElevenLabs voices stream fastest and use the keys below. OpenAI voices need an OpenAI key. Otherwise the free browser voice is used.</p>
+          </div>
+        </fieldset>
+
+        <fieldset id="set-key-row" class="space-y-2">
+          <legend id="set-key-section" class="set-section">Provider credentials</legend>
+          <label for="set-key" class="set-label">API key</label>
+          <div class="key-row">
+            <div class="key-field"><input id="set-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-key" aria-label="Show key" aria-pressed="false"></button></div>
+            <span class="key-badge" data-for="set-key"></span>
+          </div>
+          <a id="set-key-link" target="_blank" rel="noopener noreferrer" class="inline-block text-xs text-[#0067a0] underline"></a>
+        </fieldset>
+
+        <fieldset class="space-y-3">
+          <legend class="set-section">Streaming speech &amp; speech recognition <span class="normal-case tracking-normal text-slate-500">(optional, lowest latency)</span></legend>
+          <p class="text-xs text-slate-600">These keys go directly from this browser to Deepgram and ElevenLabs, not through this app's server. One Deepgram key covers speech recognition and the Aura-2 voice.</p>
+          <div>
+            <label for="set-stt" class="set-label">Speech recognition</label>
+            <select id="set-stt" class="set-input">
+              <option value="browser">Browser (free, Chrome/Edge only)</option>
+              <option value="deepgram">Deepgram Nova-3 (streaming, needs key)</option>
+            </select>
+          </div>
+          <div>
+            <label for="set-dg-key" class="set-label">Deepgram API key</label>
+            <div class="key-row">
+              <div class="key-field"><input id="set-dg-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-dg-key" aria-label="Show Deepgram key" aria-pressed="false"></button></div>
+              <span class="key-badge" data-for="set-dg-key"></span>
+            </div>
+            <a href="https://console.deepgram.com/" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-[#0067a0] underline">Get a Deepgram key</a>
+          </div>
+        </fieldset>
+
+        <fieldset class="space-y-2">
+          <legend class="set-section">ElevenLabs audio</legend>
+          <label for="set-el-key" class="set-label">ElevenLabs API key</label>
+          <div class="key-row">
+            <div class="key-field"><input id="set-el-key" type="password" autocomplete="off" spellcheck="false" class="set-input font-mono" /><button type="button" class="eye-btn" data-for="set-el-key" aria-label="Show ElevenLabs key" aria-pressed="false"></button></div>
+            <span class="key-badge" data-for="set-el-key"></span>
+          </div>
+          <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" class="inline-block text-xs text-[#0067a0] underline">Get an ElevenLabs key</a>
+        </fieldset>
+
+        <label class="flex items-center gap-2 text-sm text-slate-700">
+          <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400 accent-emerald-600" />
+          Remember keys on this device (otherwise cleared when the tab closes)
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-6 py-3">
+        <div class="flex items-center gap-3 text-xs text-slate-600">
+          <span><span aria-hidden="true">🔒</span> Keys never stored on our servers</span>
+          <button value="clear" formnovalidate id="set-clear" class="rounded-md px-2 py-1 text-rose-700 underline hover:bg-rose-50">Remove keys</button>
         </div>
-        <div>
-          <label for="set-el-key" class="block text-sm font-medium text-slate-800">ElevenLabs API key</label>
-          <input id="set-el-key" type="password" autocomplete="off" spellcheck="false" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-          <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" class="mt-1 inline-block text-xs text-indigo-700 underline">Get an ElevenLabs key</a>
-        </div>
-      </fieldset>
-      <label class="flex items-center gap-2 text-sm text-slate-700">
-        <input id="set-remember" type="checkbox" class="h-4 w-4 rounded border-slate-400" />
-        Remember on this device (otherwise cleared when the tab closes)
-      </label>
-      <div class="flex items-center justify-between pt-2">
-        <button value="clear" formnovalidate id="set-clear" class="rounded-full px-3 py-2 text-sm text-rose-700 hover:bg-rose-50">Remove keys</button>
-        <div class="flex gap-2">
-          <button value="cancel" formnovalidate class="rounded-full px-4 py-2 text-sm hover:bg-slate-100">Cancel</button>
-          <button value="save" class="rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">Save</button>
+        <div class="ml-auto flex gap-2">
+          <button value="cancel" formnovalidate class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Cancel</button>
+          <button value="save" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Save &amp; Connect</button>
         </div>
       </div>
     </form>

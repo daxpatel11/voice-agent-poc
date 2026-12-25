@@ -1,7 +1,7 @@
-// Turn pipeline view: one Gantt row per turn built from real measured timings.
-//   Mic/ASR lane:  ASR (streaming partials while the user speaks) → endpoint (silence wait)
-//   LLM lane:      server LLM rounds (first-token tick) and tool calls
-//   TTS lane:      first audio → last audio (red marker = first audio heard)
+// Turn pipeline view: one bar per turn, all turns on a shared seconds axis, built from real measured timings.
+//   ASR (streaming partials while the user speaks) → endpoint (silence wait) → LLM rounds (first-token tick)
+//   and tool calls → TTS (first audio → last audio; light-blue marker = first audio heard).
+//   TTS is drawn on the lower part of the bar so the LLM's streaming tail stays visible above it.
 // "Batch" is what first audio would have been if we waited for the full LLM reply before speaking.
 
 const fmt = (ms) => (ms == null || Number.isNaN(ms) ? "–" : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`);
@@ -69,74 +69,105 @@ export function analyzeTurn(t) {
   };
 }
 
-/** Renders the 'Turn pipeline' panel: one timing bar per turn (ASR, endpoint, LLM, tools, TTS). */
+/** Renders the pipeline telemetry panel: one timing bar per turn (ASR, endpoint, LLM, tools, TTS) on a shared axis. */
 export class PipelineView {
-  constructor({ list, summary, empty }) {
+  constructor({ list, summary, empty, axis }) {
     this.list = list;
     this.summary = summary;
     this.empty = empty;
+    this.axis = axis;
     this.rows = [];
+    this.live = false;
   }
 
   clear() {
     this.rows = [];
     this.list.innerHTML = "";
     this.summary.textContent = "";
+    this.summary.classList.add("hidden");
+    this.axis.innerHTML = "";
+    this.axis.classList.add("hidden");
     this.empty.hidden = false;
   }
 
+  /** Adds a measured turn; returns its analysis (first audio etc.) for the live telemetry chip. */
   add(timing) {
     const a = analyzeTurn(timing);
-    this.rows.push(a);
+    this.rows.push({ timing, a });
     this.empty.hidden = true;
-    const n = this.rows.length;
-    const li = document.createElement("li");
-    li.className = "pipe-row";
-    li.innerHTML = this._row(n, timing, a);
-    this.list.prepend(li);
+    this._render();
     this._summary();
+    return a;
+  }
+
+  /** Marks the newest row as the active turn while a call is in progress. */
+  setLive(live) {
+    if (this.live === live) return;
+    this.live = live;
+    if (this.rows.length) this._render();
+  }
+
+  _scale() {
+    const secs = Math.max(3, Math.ceil(Math.max(...this.rows.map((r) => r.a.total)) / 1000));
+    const step = secs <= 14 ? 1 : secs <= 28 ? 2 : 5;
+    return { max: Math.ceil(secs / step) * step * 1000, step: step * 1000 };
+  }
+
+  _render() {
+    const scale = this._scale();
+    const ticks = [];
+    for (let t = 0; t <= scale.max; t += scale.step) ticks.push(t);
+    const pct = (ms) => `${((ms / scale.max) * 100).toFixed(2)}%`;
+    this.gridlines = ticks.slice(1, -1).map((t) => `<span class="pipe-gridline" style="left:${pct(t)}"></span>`).join("");
+    this.axis.innerHTML = `<span></span><div class="pipe-ticks">${ticks.map((t) => `<span style="left:${pct(t)}">${t / 1000}s</span>`).join("")}</div><span></span>`;
+    this.axis.classList.remove("hidden");
+    const n = this.rows.length;
+    this.list.innerHTML = this.rows
+      .map((r, i) => `<li class="pipe-row">${this._row(i + 1, r.timing, r.a, scale, this.live && i === n - 1)}</li>`)
+      .reverse()
+      .join("");
   }
 
   _summary() {
-    const xs = this.rows.filter((r) => r.stats.firstAudio != null && r.stats.batch != null);
+    const xs = this.rows.filter((r) => r.a.stats.firstAudio != null && r.a.stats.batch != null);
     if (!xs.length) return;
-    const avg = (k) => xs.reduce((s, r) => s + r.stats[k], 0) / xs.length;
+    const avg = (k) => xs.reduce((s, r) => s + r.a.stats[k], 0) / xs.length;
     const s = avg("firstAudio");
     const b = avg("batch");
-    this.summary.innerHTML = `Average over ${xs.length} turn${xs.length > 1 ? "s" : ""}: first audio <strong class="text-emerald-700">${fmt(s)}</strong> streaming vs <strong class="text-rose-700">${fmt(b)}</strong> batch, saving ${fmt(Math.max(0, b - s))}.`;
+    this.summary.classList.remove("hidden");
+    this.summary.innerHTML = `Average first audio <strong class="text-emerald-700">${fmt(s)}</strong> streaming vs <strong class="text-rose-700">${fmt(b)}</strong> batch (−${fmt(Math.max(0, b - s))}) • ${xs.length} turn${xs.length > 1 ? "s" : ""}`;
   }
 
-  _row(n, t, a) {
-    const pct = (x) => `${Math.max(0, Math.min(100, (x / a.total) * 100)).toFixed(2)}%`;
-    const bar = (s) => {
-      const w = Math.max(0.6, ((s.to - s.from) / a.total) * 100);
+  _row(n, t, a, scale, active) {
+    const pct = (x) => `${Math.max(0, Math.min(100, (x / scale.max) * 100)).toFixed(2)}%`;
+    const bar = (s, low = false) => {
+      const w = Math.max(0.4, ((s.to - s.from) / scale.max) * 100);
       const tick = s.tick != null ? `<span class="seg-tick" style="left:${(((s.tick - s.from) / Math.max(1, s.to - s.from)) * 100).toFixed(1)}%"></span>` : "";
-      return `<span class="seg ${s.cls}" style="left:${pct(s.from)};width:${w.toFixed(2)}%" title="${esc(s.tip)}">${tick}<span class="seg-label">${esc(s.label)}</span></span>`;
+      const text = w > 6 ? fmt(s.to - s.from) : "";
+      return `<span class="seg ${s.cls}${low ? " seg-low" : ""}" style="left:${pct(s.from)};width:${w.toFixed(2)}%" title="${esc(`${s.label}: ${s.tip}`)}">${tick}<span class="seg-label">${text}</span></span>`;
     };
-    const lane = (name, segs) => `
-      <div class="pipe-lane"><span class="pipe-lane-name">${name}</span>
-        <div class="pipe-track">${segs.map(bar).join("")}${a.marker != null ? `<span class="pipe-marker" style="left:${pct(a.marker)}"></span>` : ""}</div>
-      </div>`;
     const st = a.stats;
     const who = t.userText ? `You: “${esc(t.userText.length > 60 ? t.userText.slice(0, 57) + "…" : t.userText)}”${st.typed ? " (typed)" : ""}` : "Call connected (greeting)";
     const chip = (cls, label, v) => (v == null ? "" : `<span class="pipe-chip ${cls}">${label} <b>${v}</b></span>`);
     const saved = st.batch != null && st.firstAudio != null ? st.batch - st.firstAudio : null;
     return `
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <p class="text-sm"><span class="font-semibold">Turn ${n}</span>${t.server?.trace_id ? ` <code class="text-[11px] text-slate-500" title="Trace ID (matches the server log line)">${esc(t.server.trace_id)}</code>` : ""} <span class="text-slate-600">· ${who}</span>${st.interrupted ? ' <span class="pipe-chip seg-guard-chip">barge-in</span>' : ""}</p>
-        <p class="text-sm tabular-nums">
+      <div class="pipe-grid">
+        <p class="text-sm"><span class="font-semibold">Turn ${n}</span>${active ? ' <span class="text-xs font-semibold text-emerald-700">(active)</span>' : ""}</p>
+        <div class="pipe-track" aria-hidden="true">
+          ${this.gridlines}
+          ${a.segs.asr.map((s) => bar(s)).join("")}${a.segs.llm.map((s) => bar(s)).join("")}${a.segs.tts.map((s) => bar(s, true)).join("")}
+          ${a.marker != null ? `<span class="pipe-marker" style="left:${pct(a.marker)}"></span>` : ""}
+        </div>
+        <p class="pipe-stats">
           ${st.firstAudio != null ? `first audio <b class="text-emerald-700">${fmt(st.firstAudio)}</b>` : "no audio"}
-          ${st.batch != null ? `<span class="text-slate-500">· batch ≈ </span><b class="text-rose-700">${fmt(st.batch)}</b>` : ""}
-          ${saved != null && saved > 50 ? `<span class="text-slate-500">(−${fmt(saved)})</span>` : ""}
+          ${st.batch != null ? ` · batch ≈ <b class="text-rose-700">${fmt(st.batch)}</b>` : ""}
+          <br><span class="text-slate-500">Turn duration: ${fmt(a.total)}${saved != null && saved > 50 ? ` · saved ${fmt(saved)}` : ""}</span>
         </p>
       </div>
-      <div aria-hidden="true" class="mt-2 space-y-1">
-        ${lane(`Mic · ASR${t.stt ? ` · ${esc(t.stt)}` : ""}`, a.segs.asr)}
-        ${lane("LLM · tools", a.segs.llm)}
-        ${lane(`TTS${t.tts ? ` · ${esc(t.tts)}` : ""}`, a.segs.tts)}
-        <div class="pipe-axis"><span>0</span><span>${fmt(a.total / 2)}</span><span>${fmt(a.total)}</span></div>
-      </div>
-      <p class="mt-2 flex flex-wrap gap-1.5 text-xs">
+      <p class="pipe-detail">
+        <span>${who}</span>${st.interrupted ? ' <span class="pipe-chip seg-guard-chip">barge-in</span>' : ""}
+        ${t.server?.trace_id ? `<code class="text-[11px] text-slate-500" title="Trace ID (matches the server log line)">${esc(t.server.trace_id)}</code>` : ""}
+        ${t.stt || t.tts ? `<span class="text-slate-500">${[t.stt && `ASR (${esc(t.stt)})`, t.tts && `TTS (${esc(t.tts)})`].filter(Boolean).join(" · ")}</span>` : ""}
         ${chip("chip-asr", "ASR (streaming)", st.asr != null ? fmt(st.asr) : null)}
         ${chip("chip-endpoint", "endpoint", st.endpoint != null ? fmt(st.endpoint) : null)}
         ${chip("chip-llm", "LLM first token", st.firstToken != null ? fmt(st.firstToken) : null)}

@@ -1,5 +1,6 @@
-// Page controller: wires the 3-panel UI (agent list, orb + Start/Pause + timer, transcript), the Settings
-// dialog (LLM provider/key, STT/TTS choice) and the pipeline view, and starts a VoiceSession per call.
+// Page controller: wires the 3-panel UI (agent list + active agent card, voice hub with orb / Start-Pause /
+// End / Mute / timer / telemetry, transcript with tool chips), the API Configuration dialog (LLM provider/key,
+// STT/TTS choice) and the pipeline telemetry panel, and starts a VoiceSession per call.
 import { getJSON } from "./api.js";
 import {
   clearLlmSettings, isRemembered, llmHeaders, loadLlmSettings, loadVoice, openAiVoiceAvailable, saveLlmSettings, saveVoice,
@@ -22,12 +23,26 @@ const els = {
   setProvider: $("set-provider"), setKey: $("set-key"), setModel: $("set-model"), setRemember: $("set-remember"),
   setVoice: $("set-voice"), setKeyRow: $("set-key-row"), setKeyLink: $("set-key-link"), setClear: $("set-clear"),
   setStt: $("set-stt"), setDgKey: $("set-dg-key"), setElKey: $("set-el-key"),
+  setKeySection: $("set-key-section"), setLiveNote: $("set-live-note"),
+  activeAgent: $("active-agent"), callMeta: $("call-meta"), telemetry: $("telemetry"),
+  muteBtn: $("mute-btn"), callSettingsBtn: $("call-settings-btn"),
+  connChip: $("conn-chip"), keyStatus: $("key-status"), avatar: $("persona-avatar"),
 };
 
 const ICONS = {
   cart: '<path d="M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',
   bag: '<path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   agent: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+};
+const svg = (paths, cls = "h-4 w-4") =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const BTN_ICONS = {
+  start: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  again: '<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  resume: '<path d="m7 4 13 8-13 8z"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M9.9 4.2A10 10 0 0 1 12 4c6.4 0 10 8 10 8a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.6 8 10 8a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2M2 2l20 20"/>',
 };
 
 let config = { access_code_required: false, server_llm_available: true, providers: [] };
@@ -56,6 +71,45 @@ function renderAgents() {
     li.querySelector("button").addEventListener("click", () => selectAgent(a.id));
     els.list.append(li);
   }
+  renderActiveAgent();
+}
+
+function callState() {
+  if (session?.active) return session.paused ? "Paused" : "Active";
+  return session?.ended ? "Ended" : "Ready";
+}
+
+function renderActiveAgent() {
+  if (!agent) return;
+  const state = callState();
+  const badge = { Active: "border-emerald-300 bg-emerald-50 text-emerald-800", Paused: "border-amber-300 bg-amber-50 text-amber-900", Ended: "border-slate-300 bg-slate-50 text-slate-700", Ready: "border-sky-300 bg-sky-50 text-sky-900" }[state];
+  els.activeAgent.innerHTML = `
+    <span class="agent-tile">${svg(ICONS[agent.icon] || ICONS.agent, "h-6 w-6")}</span>
+    <div class="min-w-0 flex-1">
+      <p class="font-semibold">${escapeHtml(agent.name)}</p>
+      <p id="active-agent-call" class="text-xs text-slate-600"></p>
+      <p class="mt-0.5 text-xs text-slate-600">${escapeHtml(agent.description || "")}</p>
+    </div>
+    <span class="chip shrink-0 font-semibold ${badge}"><span class="dot ${state === "Active" ? "bg-emerald-500" : "bg-current"}" aria-hidden="true"></span>${state}</span>`;
+  renderCallMeta();
+}
+
+/** Call status lines (hub header + active agent card), refreshed on every status change and timer tick. */
+function renderCallMeta() {
+  if (!agent) return;
+  const t = els.timer.textContent;
+  const mode = session?.paused ? "Paused" : { listening: "Listening", thinking: "Thinking", speaking: "Speaking" }[session?.status] || "";
+  let meta = "Ready to call • Headphones recommended • Best in Chrome/Edge";
+  let card = `Persona: ${agent.persona.name}`;
+  if (session?.active) {
+    meta = `Call connected • ${t}${mode ? ` • ${mode}` : ""}${session.muted ? " • Muted" : ""}`;
+    card = `Call in progress • ${t}`;
+  } else if (session?.ended) {
+    meta = card = `Call ended • ${t}`;
+  }
+  els.callMeta.textContent = meta;
+  const line = document.getElementById("active-agent-call");
+  if (line) line.textContent = card;
 }
 
 function escapeHtml(s) {
@@ -84,6 +138,23 @@ function systemLine(text, kind = "tool") {
   const li = document.createElement("li");
   li.className = `system-line ${kind === "tool" ? "tool-line" : ""}`;
   li.textContent = text;
+  els.log.append(li);
+  scrollDown();
+}
+
+function toolLine(name, summary) {
+  const li = document.createElement("li");
+  li.className = "tool-line";
+  const chip = document.createElement("span");
+  chip.className = "tool-chip";
+  chip.textContent = `🔧 tool: ${name}`;
+  const arrow = document.createElement("span");
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "→";
+  const result = document.createElement("span");
+  result.className = "tool-result";
+  result.textContent = summary;
+  li.append(chip, arrow, result);
   els.log.append(li);
   scrollDown();
 }
@@ -118,13 +189,19 @@ const STATUS_TEXT = {
 function renderControls() {
   const active = session?.active;
   const paused = session?.paused;
-  els.callBtn.textContent = !active ? (session?.ended ? "Start again" : "Start Speaking") : paused ? "Resume" : "Pause";
+  const [icon, label] = !active ? (session?.ended ? ["again", "Start again"] : ["start", "Start Speaking"]) : paused ? ["resume", "Resume"] : ["pause", "Pause"];
+  els.callBtn.innerHTML = `${svg(BTN_ICONS[icon])}${label}`;
   els.callBtn.setAttribute("aria-label", !active ? `Start a call with ${agent.persona.name}` : paused ? "Resume call" : "Pause call");
   els.callBtn.setAttribute("aria-pressed", active && !paused ? "true" : "false");
   els.endBtn.classList.toggle("hidden", !active);
   els.timer.classList.toggle("hidden", !active && !session?.ended);
+  els.timer.parentElement.classList.toggle("hidden", els.timer.classList.contains("hidden"));
+  els.timer.parentElement.classList.toggle("flex", !els.timer.classList.contains("hidden"));
   els.input.disabled = els.send.disabled = !active;
   els.lang.classList.toggle("hidden", !active);
+  els.muteBtn.disabled = !active || !session?.withMic;
+  els.muteBtn.setAttribute("aria-pressed", active && session?.muted ? "true" : "false");
+  pipeline?.setLive(Boolean(active));
   renderAgents();
 }
 
@@ -152,6 +229,7 @@ function timerStop() {
 }
 function timerTick() {
   els.timer.textContent = fmt(timer.elapsed + (timer.started ? Date.now() - timer.started : 0));
+  renderCallMeta();
 }
 
 // ---------- session wiring ----------------------------------------------------
@@ -196,7 +274,6 @@ const ui = {
     systemLine("Payment details were removed from the transcript. Never share card details on a call.", "guard");
   },
   onTool(ev) {
-    if (!els.showTools.checked) return;
     const summary = {
       get_cart: () => `looked up cart: ${ev.result.items?.map((i) => i.short_name).join(", ") || "empty"}${ev.result.total ? ` · $${ev.result.total.toFixed(2)}` : ""}`,
       get_offer: () => (ev.result.found ? `found offer: $${ev.result.instant_savings} off${ev.result.free_shipping ? " + free shipping" : ""}` : "no offer"),
@@ -208,7 +285,7 @@ const ui = {
       end_call: () => `ending call (${ev.args.reason || "completed"})`,
       handoff_to_human: () => "handing off to a human agent",
     }[ev.name];
-    systemLine(`⚙ ${ev.name} · ${summary ? summary() : "done"}`);
+    toolLine(ev.name, summary ? summary() : "done");
   },
   onState(state) {
     const l = agent.languages.find((x) => x.code === state.language);
@@ -216,7 +293,11 @@ const ui = {
     if (state.handoff) setBanner("A human colleague will call you back shortly.");
   },
   onTurnMetrics(timing) {
-    pipeline.add(timing);
+    const a = pipeline.add(timing);
+    const n = pipeline.rows.length;
+    const first = a.stats.firstAudio;
+    els.telemetry.innerHTML = `<span aria-hidden="true">⚡</span> Real-time telemetry • First audio: <b class="font-mono">${first != null ? `${Math.round(first)} ms` : "–"}</b> • Turn #${n}`;
+    els.telemetry.classList.remove("hidden");
   },
   callTime() {
     return els.timer.textContent;
@@ -315,12 +396,50 @@ function renderSettingsLabel() {
   }
   els.settingsLabel.textContent += ` · ${voiceLabel(effectiveVoice())}`;
   if (effectiveStt() === "deepgram") els.settingsLabel.textContent += " · Deepgram";
+  renderKeyStatus(s, p);
+}
+
+/** Header chip: how many of the 3 keys (LLM, Deepgram, ElevenLabs) are added. Keys are not validated here. */
+function renderKeyStatus(s, p) {
+  const sp = loadSpeechSettings();
+  const n = [Boolean(s?.apiKey), Boolean(sp.deepgramKey), Boolean(sp.elevenKey)].filter(Boolean).length;
+  const ready = hasUsableLlm();
+  els.keyStatus.innerHTML = `<span class="dot ${ready ? "bg-emerald-500" : "bg-amber-500"}" aria-hidden="true"></span>${ready ? "Ready" : "Setup needed"} · ${n}/3 keys`;
+  const v = effectiveVoice();
+  const llmName = p ? p.label.replace(/ \(.*\)/, "") : config.server_llm_available ? "server" : "";
+  document.getElementById("legend-asr").textContent = `(${effectiveStt() === "deepgram" ? "Deepgram" : "browser"})`;
+  document.getElementById("legend-llm").textContent = llmName ? `(${llmName})` : "";
+  document.getElementById("legend-tts").textContent = `(${v.startsWith("el:") ? "ElevenLabs" : v.startsWith("dg:") ? "Deepgram" : v === "browser" ? "browser" : "OpenAI"})`;
+}
+
+function syncKeyBadges() {
+  for (const badge of els.settingsDialog.querySelectorAll(".key-badge")) {
+    const set = Boolean(document.getElementById(badge.dataset.for).value.trim());
+    badge.classList.toggle("is-set", set);
+    badge.textContent = set ? "✓ Key added" : "";
+  }
+}
+
+function setupEyeButtons() {
+  for (const btn of els.settingsDialog.querySelectorAll(".eye-btn")) {
+    const input = document.getElementById(btn.dataset.for);
+    const show = (on) => {
+      input.type = on ? "text" : "password";
+      btn.setAttribute("aria-pressed", String(on));
+      btn.innerHTML = svg(on ? BTN_ICONS.eyeOff : BTN_ICONS.eye);
+    };
+    show(false);
+    btn.addEventListener("click", () => show(input.type === "password"));
+    input.addEventListener("input", syncKeyBadges);
+    els.settingsDialog.addEventListener("close", () => show(false));
+  }
 }
 
 function syncProviderFields() {
   const p = config.providers.find((x) => x.id === els.setProvider.value);
   const needsKey = p?.needs_key !== false;
   els.setKeyRow.hidden = !needsKey;
+  els.setKeySection.textContent = `${p ? p.label.replace(/ \(.*\)/, "") : "Provider"} credentials`;
   els.setKey.required = needsKey;
   els.setModel.placeholder = p?.default_model || "";
   if (p?.key_url) {
@@ -358,6 +477,8 @@ async function openSettings() {
     loadElevenVoices(key).then(() => renderVoiceOptions(els.setVoice.value));
   };
   syncProviderFields();
+  syncKeyBadges();
+  els.setLiveNote.classList.toggle("hidden", !session?.active);
   els.settingsDialog.showModal();
   const result = await new Promise((r) => els.settingsDialog.addEventListener("close", () => r(els.settingsDialog.returnValue), { once: true }));
   if (result === "save") {
@@ -406,6 +527,7 @@ async function startCall() {
   els.heading.textContent = "Live transcript";
   els.lang.textContent = agent.languages.find((l) => l.code === agent.default_language).name;
 
+  els.telemetry.classList.add("hidden");
   let withMic = stt.supported;
   if (!window.isSecureContext) {
     withMic = false;
@@ -446,8 +568,10 @@ function selectAgent(id) {
   session = null;
   els.title.textContent = agent.name;
   els.persona.textContent = agent.persona.name;
+  els.avatar.textContent = agent.persona.name[0];
   els.status.textContent = idleText();
   els.timer.classList.add("hidden");
+  els.timer.parentElement.classList.add("hidden");
   setBanner("");
   showIllustrative();
   renderControls();
@@ -457,10 +581,21 @@ function selectAgent(id) {
 
 async function boot() {
   orb = new Orb($("orb"));
-  pipeline = new PipelineView({ list: $("pipeline-list"), summary: $("pipeline-summary"), empty: $("pipeline-empty") });
+  pipeline = new PipelineView({ list: $("pipeline-list"), summary: $("pipeline-summary"), empty: $("pipeline-empty"), axis: $("pipeline-axis") });
   els.callBtn.addEventListener("click", onCallButton);
   els.endBtn.addEventListener("click", () => session?.end("user"));
   els.settingsBtn.addEventListener("click", () => openSettings());
+  els.callSettingsBtn.addEventListener("click", () => openSettings());
+  els.muteBtn.addEventListener("click", () => {
+    if (!session?.active) return;
+    session.setMuted(!session.muted);
+    if (session.muted) els.partial.classList.add("hidden");
+    renderControls();
+  });
+  const syncTools = () => els.log.classList.toggle("hide-tools", !els.showTools.checked);
+  els.showTools.addEventListener("change", syncTools);
+  syncTools();
+  setupEyeButtons();
   els.setProvider.addEventListener("change", syncProviderFields);
   els.form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -474,7 +609,11 @@ async function boot() {
   });
   try {
     [config, agents] = await Promise.all([getJSON("/api/config"), getJSON("/api/agents")]);
+    els.connChip.innerHTML = `<span class="dot bg-emerald-500" aria-hidden="true"></span> Connected • ${escapeHtml(location.host)}`;
+    els.connChip.className = "chip border-emerald-300 bg-emerald-50 text-emerald-800";
   } catch (err) {
+    els.connChip.innerHTML = '<span class="dot bg-rose-500" aria-hidden="true"></span> Server unreachable';
+    els.connChip.className = "chip border-rose-300 bg-rose-50 text-rose-800";
     els.title.textContent = "Couldn't load agents";
     setBanner(err.message);
     return;

@@ -8,11 +8,17 @@ A browser voice agent demo with **fake data**, for illustration only (not an off
 You can interrupt her (barge-in) or pause the call. With an OpenAI key she speaks with a natural OpenAI voice; otherwise she uses the free browser voice.
 
 ```
-┌ Choose an agent   ┐┌──── orb + Start/Pause + timer ────┐┌ Live transcript (Natalie) ┐
-│ Cart Recovery ●   │ │   reacts to mic / speaker volume  │ │ agent / user bubbles     │
-│ Order Assistant   │ │                                   │ │ ⚙ tool calls             │
-└───────────────────┘└───────────────────────────────────┘└──────────────────────────┘
+┌ Header: Sam's Club • Voice AI Sandbox · Connected · API Configuration (keys n/3) ─────────────────┐
+┌ Agent & phone ─────┐┌ Voice interaction hub ────────┐┌ Live transcript & tool execution ─┐
+│ Active agent card  ││ orb + wave lines (mic/speaker) ││ agent / user bubbles               │
+│ Cart Recovery ● Live││ End call · Start/Pause · timer ││ 🔧 tool: get_cart → result chips   │
+│ Order Assistant    ││ telemetry: first audio, turn # ││ Show tool logs switch              │
+│ Phone (coming soon)││ Mute · Call settings           ││ type a reply                       │
+└────────────────────┘└────────────────────────────────┘└────────────────────────────────────┘
+┌ Real-time pipeline telemetry: one bar per turn on a shared seconds axis ──────────────────────┐
 ```
+
+**Mute** stops listening (speech recognition and barge-in detection) while Natalie keeps talking; typing still works. The phone card is a placeholder until a telephony provider is added.
 
 ## Architecture
 
@@ -92,13 +98,13 @@ LLM_PROVIDER=fake uv run uvicorn api.index:app --port 8000
 
 ## Turn pipeline (latency view)
 
-The **Turn pipeline** panel under the call shows one timeline per turn, built from real measurements. The rows are:
+The **pipeline telemetry** panel under the call shows one bar per turn (newest first), all on a shared seconds axis, built from real measurements. Each bar contains these stages:
 
-| Lane | What's measured | Where |
+| Stage | What's measured | Where |
 |---|---|---|
 | Mic · ASR | first partial → last final result (streams while you speak), then the endpoint silence wait (900 ms) | browser |
 | LLM · tools | each LLM round (white tick = first token) and each tool call | server `metrics` SSE event |
-| TTS | first audio → last audio (or barge-in) | browser |
+| TTS | first audio → last audio (or barge-in); drawn on the lower part of the bar so the LLM's streaming tail stays visible above it | browser |
 
 - **First audio** is the time from your last recognized word to Natalie's first audio. With the OpenAI voice this includes the `/api/tts` request for the first sentence; later sentences are prefetched while earlier ones play.
 - **Batch** is an estimate: what first audio would be if we waited for the full reply before speaking.
@@ -109,7 +115,7 @@ The **Scripted demo** provider streams at a realistic LLM pace (~350 ms first to
 
 ## Bring your own API key (in the browser)
 
-Click **AI settings** (top right) and choose a provider: OpenAI, Groq (free tier), Gemini (free tier), or **Scripted demo** (no key). Then paste your key and, optionally, a model name. If the server has no key of its own, the dialog opens automatically when you press Start.
+Click **API Configuration** (top right) or **Call settings** and choose a provider: OpenAI, Groq (free tier), Gemini (free tier), or **Scripted demo** (no key). Then paste your key and, optionally, a model name. If the server has no key of its own, the dialog opens automatically when you press Start.
 
 - The key is kept in browser storage only. It uses `sessionStorage` by default; tick "Remember" for `localStorage`.
 - Each turn sends the key as the `X-LLM-Key` header. The server uses it for that one request and never stores it; log lines mask anything key-shaped.
