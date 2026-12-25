@@ -40,6 +40,8 @@ SpeechProvider TTS ◄── SSE ───────────────�
 
 The server stores nothing between turns. Each turn re-sends the history and a signed state token, so any instance can serve any turn. This works on serverless platforms and keeps the backend free of WebSockets.
 
+**Prompt layout (for provider prompt caching).** Providers cache an identical request prefix, so each request is ordered from most to least stable: tools → system prompt (built only from the agent YAML; identical every turn) → history (append-only) → last user message. Everything that changes per turn goes in that last message as a `[CALL CONTEXT]` block (current language, cart/offer/orders fetched so far, notes for this turn) followed by `[CUSTOMER SAID] <text>`. This turn's tool calls and results are appended after it. See `voice_agent/prompt.py`.
+
 ### Layout
 
 ```

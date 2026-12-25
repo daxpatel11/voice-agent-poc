@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from .agents import AgentConfig
 from .llm import LLMError, LLMProvider, TextDelta, ToolCall
-from .prompt import build_system_prompt
+from .prompt import build_call_context, build_system_prompt, with_call_context
 from .providers import scrub_secrets
 from .repository import Repository
 from .state import CallState
@@ -156,12 +156,12 @@ async def run_turn(
             notes.append("The call just connected. Start with step 1 of the script.")
         tools = tools_for(agent.tools)
         tool_schemas = [t.schema() for t in tools.values()]
+        # Static system prompt + append-only history first, per-turn context last: keeps the prefix cacheable.
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": build_system_prompt(agent, state, notes)},
+            {"role": "system", "content": build_system_prompt(agent)},
             *_sanitize_history(history),
+            {"role": "user", "content": with_call_context(build_call_context(agent, state, notes), user_text)},
         ]
-        if user_text:
-            messages.append({"role": "user", "content": user_text})
         ctx = ToolContext(repo=repo, state=state)
         try:
             for _ in range(MAX_TOOL_ROUNDS):

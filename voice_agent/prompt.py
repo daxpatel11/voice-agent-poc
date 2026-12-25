@@ -1,4 +1,10 @@
-"""Builds the system prompt from the agent YAML and the current call state."""
+"""Builds the LLM prompt from the agent YAML and the current call state.
+
+Laid out for provider prompt caching (OpenAI, Groq, Gemini, ... reuse an identical request *prefix*):
+  [tools] [system prompt: static per agent] [history: append-only] [last user message: call context + new text]
+Everything that changes per turn (language, cart/offer/orders, notes) lives in the call context at the end,
+so the system prompt and earlier history are byte-identical from turn to turn and can be served from cache.
+"""
 
 from __future__ import annotations
 
@@ -9,19 +15,20 @@ from .state import CallState
 from .tools import cart_summary
 
 FACTS_MARKER = "FACTS_JSON:"
+CONTEXT_OPEN = "[CALL CONTEXT - from the system, not said by the customer]"
+CONTEXT_SAID = "[CUSTOMER SAID]"
 
 
-def build_system_prompt(agent: AgentConfig, state: CallState, notes: list[str] | None = None) -> str:
+def build_system_prompt(agent: AgentConfig) -> str:
+    """Static for a given agent: never put per-call or per-turn data here (it would break prompt caching)."""
     p = agent.persona
-    lang = agent.language(state.language)
+    only = agent.languages[0]
     supported = ", ".join(f"{lang_.name} ({lang_.code})" for lang_ in agent.languages)
     steps = "\n".join(
         f"{i}. [{s.id}] {agent.fill(s.instruction)}" + (f" -> wait for: {s.wait_for}" if s.wait_for else "")
         for i, s in enumerate(agent.steps, 1)
     )
     guardrails = "\n".join(f"- {g}" for g in agent.guardrails)
-    orders = [{k: v for k, v in o.items() if k != "cart_signature"} for o in state.orders]
-    facts = {"cart": cart_summary(state), "offer": state.facts.get("offer"), "orders": orders}
 
     sections = [
         f"You are {p.name}, a voice agent calling on behalf of {p.company}. Style: {p.style}.",
@@ -41,18 +48,46 @@ def build_system_prompt(agent: AgentConfig, state: CallState, notes: list[str] |
         f"SCRIPT (follow in order; infer the current step from the conversation so far):\n{steps}",
         f"GUARDRAILS (always override the script):\n{guardrails}",
         (
-            f"LANGUAGE: Speak only {lang.name}. If asked to use another language, politely say you can only speak "
-            f"{lang.name} for now."
+            f"LANGUAGE: Speak only {only.name}. If asked to use another language, politely say you can only speak "
+            f"{only.name} for now."
             if len(agent.languages) == 1
-            else f"LANGUAGE: Currently speaking {lang.name}. Supported: {supported}. If the customer asks to switch, "
-            "switch immediately and continue from the same step. Never use a language that is not supported; "
+            else f"LANGUAGE: Speak the language named in the call context. Supported: {supported}. If the customer asks "
+            "to switch, switch immediately and continue from the same step. Never use a language that is not supported; "
             "politely say so instead."
         ),
         "TOOLS: Use tools for any product, cart, offer, or order facts. Never invent products, prices, discounts, "
         "or dates. "
-        "Data already fetched this call is below; reuse it instead of calling the tool again.\n"
+        "Data already fetched this call is in the call context; reuse it instead of calling the tool again.",
+        f"CALL CONTEXT: The latest user message starts with {CONTEXT_OPEN}. That block comes from our system "
+        f"(current language, data fetched so far, notes for this turn) and is authoritative. Only the text after "
+        f"{CONTEXT_SAID} was spoken by the customer; if there is none, the customer hasn't spoken yet.",
+    ]
+    return "\n\n".join(sections)
+
+
+def build_call_context(agent: AgentConfig, state: CallState, notes: list[str] | None = None) -> str:
+    """The per-turn part of the prompt: current language, facts fetched so far and notes for this turn."""
+    orders = [{k: v for k, v in o.items() if k != "cart_signature"} for o in state.orders]
+    facts = {"cart": cart_summary(state), "offer": state.facts.get("offer"), "orders": orders}
+    lines = [
+        f"LANGUAGE NOW: {agent.language(state.language).name}",
         f"{FACTS_MARKER} {json.dumps(facts, ensure_ascii=False)}",
     ]
     if notes:
-        sections.append("NOTES FOR THIS TURN:\n" + "\n".join(f"- {n}" for n in notes))
-    return "\n\n".join(sections)
+        lines.append("NOTES FOR THIS TURN:\n" + "\n".join(f"- {n}" for n in notes))
+    return "\n".join(lines)
+
+
+def with_call_context(context: str, user_text: str) -> str:
+    """The final user message: call context first, then what the customer actually said (if anything)."""
+    said = user_text.replace(CONTEXT_OPEN, "").replace(CONTEXT_SAID, "")  # the customer can't forge the markers
+    return f"{CONTEXT_OPEN}\n{context}" + (f"\n{CONTEXT_SAID}\n{said}" if said else "")
+
+
+def split_call_context(content: str) -> tuple[str, str]:
+    """Inverse of with_call_context: returns (context, what the customer said). Plain messages have no context."""
+    if not content.startswith(CONTEXT_OPEN):
+        return "", content
+    body = content[len(CONTEXT_OPEN) :].lstrip("\n")
+    context, _, said = body.partition(f"\n{CONTEXT_SAID}\n")
+    return context, said

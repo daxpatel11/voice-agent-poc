@@ -12,7 +12,7 @@ import re
 from typing import Any, AsyncIterator
 
 from .llm import LLMEvent, TextDelta, ToolCall
-from .prompt import FACTS_MARKER
+from .prompt import FACTS_MARKER, split_call_context
 
 DEFLECT = "I can only help with your order today."
 
@@ -51,7 +51,8 @@ class ScriptedDemoLLM:
     async def stream(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AsyncIterator[LLMEvent]:
         system = messages[0]["content"]
         script = _order_script if "[ask_order]" in system else _cart_script
-        for ev in script(messages, _facts(system)):
+        context, messages = _strip_call_context(messages)
+        for ev in script(messages, _facts(context)):
             yield ev
 
 
@@ -319,11 +320,25 @@ def _phrase(line: dict[str, Any]) -> str:
     return f"{lead} {label} of {name}"
 
 
-def _facts(system_prompt: str) -> dict[str, Any]:
-    idx = system_prompt.find(FACTS_MARKER)
+def _strip_call_context(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+    """The scripts key off what the customer said: drop the call-context block (keeping it for facts)."""
+    context, out = "", []
+    for m in messages:
+        if m["role"] == "user":
+            ctx, said = split_call_context(m["content"])
+            context = ctx or context
+            if not said:
+                continue  # opening turn: context only, the customer hasn't spoken
+            m = {**m, "content": said}
+        out.append(m)
+    return context, out
+
+
+def _facts(context: str) -> dict[str, Any]:
+    idx = context.find(FACTS_MARKER)
     if idx < 0:
         return {}
-    raw = system_prompt[idx + len(FACTS_MARKER) :].split("\n\n", 1)[0].strip()
+    raw = context[idx + len(FACTS_MARKER) :].split("\n", 1)[0].strip()
     try:
         return {k: v for k, v in json.loads(raw).items() if v}
     except json.JSONDecodeError:
