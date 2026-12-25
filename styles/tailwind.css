@@ -47,7 +47,8 @@
   .tool-line { @apply flex min-w-0 items-center gap-1.5 text-left text-xs text-slate-700; }
   .tool-chip { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 font-semibold text-teal-900; }
   .tool-result { @apply min-w-0 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900; }
-  #transcript.hide-tools .tool-line { display: none; }
+  .tool-log { @apply mt-1 hidden max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-slate-200 bg-slate-50 p-2 font-mono text-[11px] leading-snug text-slate-700; }
+  #transcript.show-tool-logs .tool-log { display: block; }
 
   /* Settings dialog */
   .set-section { @apply mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-600; }

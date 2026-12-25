@@ -45,6 +45,7 @@ class AgentConfig(BaseModel):
     name: str
     icon: str = "agent"
     description: str = ""
+    category: str = ""
     persona: Persona
     customer_id: str
     goal: str
@@ -69,6 +70,7 @@ class AgentConfig(BaseModel):
             "name": self.name,
             "icon": self.icon,
             "description": self.description,
+            "category": self.category,
             "persona": {"name": self.persona.name, "company": self.persona.company},
             "languages": [lang.model_dump() for lang in self.languages],
             "default_language": self.default_language,

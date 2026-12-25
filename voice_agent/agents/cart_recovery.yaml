@@ -3,6 +3,7 @@ id: cart-recovery
 name: Cart Recovery Nudge
 icon: cart
 description: Nudges a member to finish an abandoned cart with a limited-time offer.
+category: Customer Retention
 
 persona:
   name: Natalie

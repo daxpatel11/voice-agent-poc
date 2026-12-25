@@ -26,7 +26,7 @@ const els = {
   setKeySection: $("set-key-section"), setLiveNote: $("set-live-note"),
   activeAgent: $("active-agent"), callMeta: $("call-meta"), telemetry: $("telemetry"),
   muteBtn: $("mute-btn"), callSettingsBtn: $("call-settings-btn"),
-  connChip: $("conn-chip"), keyStatus: $("key-status"), avatar: $("persona-avatar"),
+  keyStatus: $("key-status"), avatar: $("persona-avatar"),
 };
 
 const ICONS = {
@@ -72,6 +72,7 @@ function renderAgents() {
     li.querySelector("button").addEventListener("click", () => selectAgent(a.id));
     els.list.append(li);
   }
+  document.getElementById("agent-picker").classList.toggle("hidden", agents.length < 2);
   renderActiveAgent();
 }
 
@@ -89,7 +90,7 @@ function renderActiveAgent() {
     <div class="min-w-0 flex-1">
       <p class="font-semibold">${escapeHtml(agent.name)}</p>
       <p id="active-agent-call" class="text-xs text-slate-600"></p>
-      <p class="mt-0.5 truncate text-xs text-slate-500" title="${escapeHtml(agent.description || "")}">${escapeHtml(agent.description || "")}</p>
+      <p class="truncate text-xs text-slate-500" title="${escapeHtml(agent.description || "")}">${escapeHtml(agent.category || agent.description || "")}</p>
     </div>
     <span class="chip shrink-0 font-semibold ${badge}"><span class="dot ${state === "Active" ? "bg-emerald-500" : "bg-current"}" aria-hidden="true"></span>${state}</span>`;
   renderCallMeta();
@@ -100,7 +101,7 @@ function renderCallMeta() {
   if (!agent) return;
   const t = els.timer.textContent;
   const mode = session?.paused ? "Paused" : { listening: "Listening", thinking: "Thinking", speaking: "Speaking" }[session?.status] || "";
-  let meta = "Ready to call • Headphones recommended • Best in Chrome/Edge";
+  let meta = "Ready to call";
   let card = `Persona: ${agent.persona.name}`;
   if (session?.active) {
     meta = `Call connected • ${t}${mode ? ` • ${mode}` : ""}${session.muted ? " • Muted" : ""}`;
@@ -143,9 +144,12 @@ function systemLine(text, kind = "tool") {
   scrollDown();
 }
 
-function toolLine(name, summary) {
+/** A tool call in the transcript: chip + short result; raw args/result shown only with "Show tool logs". */
+function toolLine(name, summary, raw) {
   const li = document.createElement("li");
-  li.className = "tool-line";
+  li.className = "tool-entry";
+  const row = document.createElement("div");
+  row.className = "tool-line";
   const chip = document.createElement("span");
   chip.className = "tool-chip";
   chip.innerHTML = `${svg(BTN_ICONS.wrench, "h-3 w-3")}<span></span>`;
@@ -157,7 +161,14 @@ function toolLine(name, summary) {
   result.className = "tool-result";
   result.textContent = summary;
   result.title = summary;
-  li.append(chip, arrow, result);
+  row.append(chip, arrow, result);
+  li.append(row);
+  if (raw) {
+    const pre = document.createElement("pre");
+    pre.className = "tool-log";
+    pre.textContent = raw;
+    li.append(pre);
+  }
   els.log.append(li);
   scrollDown();
 }
@@ -185,7 +196,7 @@ function idleText() {
 const STATUS_TEXT = {
   listening: () => "Listening…",
   thinking: () => `${agent.persona.name} is thinking…`,
-  speaking: () => `${agent.persona.name} is speaking… (just talk to interrupt)`,
+  speaking: () => `${agent.persona.name} is speaking…`,
   paused: () => "Paused",
 };
 
@@ -288,7 +299,7 @@ const ui = {
       end_call: () => `ending call (${ev.args.reason || "completed"})`,
       handoff_to_human: () => "handing off to a human agent",
     }[ev.name];
-    toolLine(ev.name, summary ? summary() : "done");
+    toolLine(ev.name, summary ? summary() : "done", `args: ${JSON.stringify(ev.args ?? {})}\nresult: ${JSON.stringify(ev.result ?? {}, null, 1)}`);
   },
   onState(state) {
     const l = agent.languages.find((x) => x.code === state.language);
@@ -572,7 +583,6 @@ function selectAgent(id) {
   session = null;
   els.title.textContent = agent.name;
   els.persona.textContent = agent.persona.name;
-  els.avatar.textContent = agent.persona.name[0];
   els.status.textContent = idleText();
   els.timer.classList.add("hidden");
   els.timer.parentElement.classList.add("hidden");
@@ -596,7 +606,7 @@ async function boot() {
     if (session.muted) els.partial.classList.add("hidden");
     renderControls();
   });
-  const syncTools = () => els.log.classList.toggle("hide-tools", !els.showTools.checked);
+  const syncTools = () => els.log.classList.toggle("show-tool-logs", els.showTools.checked);
   els.showTools.addEventListener("change", syncTools);
   syncTools();
   setupEyeButtons();
@@ -613,11 +623,7 @@ async function boot() {
   });
   try {
     [config, agents] = await Promise.all([getJSON("/api/config"), getJSON("/api/agents")]);
-    els.connChip.innerHTML = `<span class="dot bg-emerald-500" aria-hidden="true"></span> Connected • ${escapeHtml(location.host)}`;
-    els.connChip.className = "chip shrink-0 whitespace-nowrap border-emerald-300 bg-emerald-50 text-emerald-800";
   } catch (err) {
-    els.connChip.innerHTML = '<span class="dot bg-rose-500" aria-hidden="true"></span> Server unreachable';
-    els.connChip.className = "chip shrink-0 whitespace-nowrap border-rose-300 bg-rose-50 text-rose-800";
     els.title.textContent = "Couldn't load agents";
     setBanner(err.message);
     return;

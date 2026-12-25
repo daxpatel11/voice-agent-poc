@@ -11,7 +11,7 @@ You can interrupt her (barge-in) or pause the call. With an OpenAI key she speak
 ┌ Agent & phone ─────┐┌ Voice interaction hub ────────┐┌ Live transcript & tool execution ─┐
 │ Active agent card  ││ orb + wave lines (mic/speaker) ││ agent / user bubbles               │
 │ Cart Recovery ● Live││ End call · Start/Pause · timer ││ 🔧 tool: get_cart → result chips   │
-│ (more agents: YAML)││ telemetry: first audio, turn # ││ Show tool logs switch              │
+│ (more agents: YAML)││ telemetry: first audio, turn # ││ tool chips; switch = raw tool logs │
 │ Phone (coming soon)││ Mute · Call settings           ││ type a reply                       │
 └────────────────────┘└────────────────────────────────┘└────────────────────────────────────┘
 ┌ Real-time pipeline telemetry: one bar per turn on a shared seconds axis ──────────────────────┐
