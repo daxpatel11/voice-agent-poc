@@ -503,7 +503,7 @@ async def _place_call(transport, sid: str, token: str, to: str, from_: str, answ
     async with httpx.AsyncClient(transport=transport, timeout=15) as client:
         resp = await client.post(
             f"{TWILIO_API}/Accounts/{sid}/Calls.json",
-            data={"To": to, "From": from_, "Url": answer_url, "Method": "POST"},
+            data={"To": to, "From": from_, "Url": answer_url},
             auth=(sid, token),
         )
     if resp.status_code >= 300:
