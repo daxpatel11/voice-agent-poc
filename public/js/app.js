@@ -478,7 +478,7 @@ function renderStages() {
       .join("");
   }
   const dialog = els.settingsDialog;
-  for (const input of dialog.querySelectorAll(".key-input")) {
+  for (const input of dialog.querySelectorAll(".key-input[data-vendor]")) {
     input.value = draft[input.dataset.vendor] || "";
     input.addEventListener("input", () => onKeyInput(input));
     input.addEventListener("change", () => {
@@ -597,7 +597,7 @@ function renderSettingsLabel() {
 
 /** Header chip: always ready (the free demo needs nothing); shows how many vendors are connected. */
 function renderKeyStatus(s, p) {
-  const n = Object.values(loadConnectorKeys()).filter(Boolean).length;
+  const n = Object.entries(loadConnectorKeys()).filter(([k, v]) => v && !TEL_EXTRA.includes(k)).length;
   els.keyStatus.innerHTML = `<span class="dot bg-emerald-500" aria-hidden="true"></span><span class="text-emerald-700">Ready · ${n ? `${n} connected` : "demo mode"}</span>`;
   const v = effectiveVoice();
   const llmName = p && Object.keys(llmHeaders(s)).length ? (p.needs_key ? shortName(p) : "scripted demo") : config.server_llm_available ? "server" : "scripted demo";
@@ -629,7 +629,62 @@ function setupStageTabs() {
   });
 }
 
-async function openSettings() {
+// ---------- Telephony connector (your own Twilio) ---------------------------------------------
+// Stored with the other connector keys: twilio (auth token), twilio_sid, twilio_number.
+const TEL_EXTRA = ["twilio_sid", "twilio_number"];
+const SID_RE = /^AC[0-9a-f]{32}$/;
+const E164_RE = /^\+[1-9]\d{7,14}$/;
+const normNumber = (n) => (n || "").replace(/[\s().-]/g, "");
+
+function telStatus(keys) {
+  const filled = [keys.twilio_sid, keys.twilio, keys.twilio_number].filter(Boolean).length;
+  if (!filled) return { ok: false, hint: "Not connected. Phone calls use this server's line, if it has one." };
+  if (keys.twilio_sid && !SID_RE.test(keys.twilio_sid)) return { ok: false, hint: "Account SID starts with AC followed by 32 hex characters." };
+  if (keys.twilio_number && !E164_RE.test(normNumber(keys.twilio_number))) return { ok: false, hint: "Use international format, e.g. +17372508034." };
+  if (filled < 3) return { ok: false, hint: "Fill in all three fields to connect." };
+  if (!keys.deepgram) return { ok: true, hint: "✓ Ready. Also add a Deepgram key (ASR / STT tab): phone calls use it for speech." };
+  return { ok: true, hint: "✓ Ready. Use “Call my phone” on the left." };
+}
+
+function refreshTelephony() {
+  const { ok, hint } = telStatus(draft);
+  $("tel-badge").hidden = !ok;
+  $("tel-card").classList.toggle("is-active", ok);
+  $("tel-hint").textContent = hint;
+}
+
+function setupTelephony() {
+  for (const input of els.settingsDialog.querySelectorAll("[data-tel]")) {
+    input.addEventListener("input", () => {
+      draft[input.dataset.tel] = input.value.trim();
+      refreshTelephony();
+    });
+  }
+  const eye = $("tel-eye");
+  eye.innerHTML = svg(BTN_ICONS.eye);
+  eye.addEventListener("click", () => {
+    const input = $("tel-token");
+    const on = input.type === "password";
+    input.type = on ? "text" : "password";
+    eye.setAttribute("aria-pressed", String(on));
+    eye.innerHTML = svg(on ? BTN_ICONS.eyeOff : BTN_ICONS.eye);
+  });
+}
+
+/** The user's Twilio connector for "Call my phone", or null if it isn't complete. */
+function getTelephony() {
+  const keys = loadConnectorKeys();
+  if (!telStatus(keys).ok) return null;
+  const v = effectiveVoice();
+  return {
+    sid: keys.twilio_sid, token: keys.twilio, from: normNumber(keys.twilio_number), deepgramKey: keys.deepgram || "",
+    voice: v.startsWith("dg:") ? v.slice(3) : "", headers: turnHeaders(),
+  };
+}
+
+let refreshPhone = () => {};
+
+async function openSettings(stage = "llm") {
   const s = loadLlmSettings();
   draft = { ...loadConnectorKeys() };
   sel = { stt: effectiveStt(), llm: s?.provider ?? freeDefault("llm"), tts: ttsOf(effectiveVoice()) };
@@ -637,7 +692,9 @@ async function openSettings() {
   els.setModel.value = s?.model || "";
   els.setRemember.checked = isRemembered();
   renderStages();
-  showStage("llm");
+  for (const input of els.settingsDialog.querySelectorAll("[data-tel]")) input.value = draft[input.dataset.tel] || "";
+  refreshTelephony();
+  showStage(stage);
   if (draft.elevenlabs) loadElevenVoices(draft.elevenlabs).then(renderVoiceSelect);
   els.setLiveNote.classList.toggle("hidden", !session?.active);
   els.settingsDialog.showModal();
@@ -649,6 +706,7 @@ async function openSettings() {
     clearLlmSettings();
   }
   renderSettingsLabel();
+  refreshPhone();
   return result === "save";
 }
 
@@ -767,10 +825,16 @@ async function boot() {
   els.callBtn.disabled = false;
   renderSettingsLabel();
   selectAgent(agents[0].id);
-  initPhone({
+  setupTelephony();
+  refreshPhone = initPhone({
     getAgentId: () => agent?.id,
-    getAccessCode: async () => ((await ensureAccessCode({ force: true })) ? sessionStorage.getItem("demoCode") || "" : null),
+    getAccessCode: async (needed) => {
+      if (!needed) return "";
+      return (await ensureAccessCode({ force: true })) ? sessionStorage.getItem("demoCode") || "" : null;
+    },
     onAccessDenied: () => sessionStorage.removeItem("demoCode"),
+    getTelephony,
+    openTelephony: (stage = "telephony") => openSettings(stage),
   });
 }
 

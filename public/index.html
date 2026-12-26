@@ -62,7 +62,7 @@
               </p>
               <span id="phone-soon" class="chip shrink-0 border-amber-300 bg-amber-50 font-semibold text-amber-900"><span class="dot bg-amber-500" aria-hidden="true"></span> Coming soon</span>
             </div>
-            <p class="mt-0.5 flex items-center gap-1 text-xs text-slate-600"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg> Dial in from any phone to talk with Natalie</p>
+            <p id="phone-dialin" class="mt-0.5 flex items-center gap-1 text-xs text-slate-600"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg> <span id="phone-dialin-text">Dial in from any phone to talk with Natalie</span></p>
             <hr class="my-3 border-slate-200" />
             <label for="phone-input" class="text-xs font-semibold text-slate-700">Interactive action</label>
             <div class="mt-1 flex gap-2">
@@ -71,6 +71,7 @@
             </div>
             <p id="phone-line" class="chip mt-2.5 border-slate-300 bg-white text-slate-600"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg> <span id="phone-line-text">Phone line status: Not connected</span></p>
             <p id="phone-msg" role="status" class="mt-2 hidden text-xs"></p>
+            <button type="button" id="phone-setup" hidden class="mt-2 text-xs font-medium text-[#0067a0] underline">Add Twilio in Connectors → Telephony</button>
           </div>
         </section>
       </div>
@@ -241,6 +242,10 @@
             <svg aria-hidden="true" viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
             <span><span class="block text-sm font-semibold">TTS</span><span class="block text-xs text-slate-500">Text to Speech</span></span>
           </button>
+          <button type="button" role="tab" id="tab-telephony" aria-controls="panel-telephony" class="stage-tab" data-stage="telephony">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+            <span><span class="block text-sm font-semibold">Telephony</span><span class="block text-xs text-slate-500">Phone calls</span></span>
+          </button>
         </div>
 
         <div class="h-[30rem] max-h-[60vh] min-w-0 flex-1 overflow-y-auto px-5 py-4">
@@ -259,6 +264,46 @@
             <p class="stage-help">Select one voice generation provider, then pick its voice.</p>
             <div id="stage-tts" class="stage-grid"></div>
           </section>
+          <section role="tabpanel" id="panel-telephony" aria-labelledby="tab-telephony" class="stage-panel" hidden>
+            <h3 class="stage-title"><span aria-hidden="true">📞</span> Telephony (Phone calls)</h3>
+            <p class="stage-help">Connect your own Twilio account so "Call my phone" rings you from your Twilio number. The call uses your Deepgram key for speech and the active LLM above.</p>
+            <div class="stage-grid">
+              <div id="tel-card" class="conn-card">
+                <div class="flex items-center gap-3">
+                  <span class="conn-logo" style="background:#f22f46;color:#fff" aria-hidden="true">T</span>
+                  <div class="min-w-0 flex-1">
+                    <p class="flex flex-wrap items-center gap-2 text-sm font-semibold">Twilio<span id="tel-badge" class="active-badge" hidden><span class="dot bg-emerald-500" aria-hidden="true"></span>Connected</span></p>
+                    <p class="truncate text-xs text-slate-600">Programmable Voice • Media Streams • outbound only</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <label for="tel-sid" class="w-24 shrink-0 font-medium text-slate-700">Account SID:</label>
+                  <div class="key-line"><input id="tel-sid" data-tel="twilio_sid" type="text" autocomplete="off" spellcheck="false" class="key-input" placeholder="AC…" /></div>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <label for="tel-token" class="w-24 shrink-0 font-medium text-slate-700">Auth Token:</label>
+                  <div class="key-line">
+                    <input id="tel-token" data-tel="twilio" type="password" autocomplete="off" spellcheck="false" class="key-input" placeholder="paste token" />
+                    <button type="button" id="tel-eye" class="eye-sm" aria-label="Show Twilio auth token" aria-pressed="false"></button>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <label for="tel-number" class="w-24 shrink-0 font-medium text-slate-700">Twilio number:</label>
+                  <div class="key-line"><input id="tel-number" data-tel="twilio_number" type="tel" autocomplete="off" spellcheck="false" class="key-input" placeholder="+17372508034" /></div>
+                </div>
+                <p id="tel-hint" class="text-xs text-slate-600" aria-live="polite"></p>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs text-slate-500">Console → Account Info</span>
+                  <a href="https://console.twilio.com/" target="_blank" rel="noopener noreferrer" class="text-xs text-[#0067a0] underline">Get Twilio keys</a>
+                </div>
+              </div>
+              <ul class="list-disc space-y-1 pl-5 text-xs text-slate-600">
+                <li>Twilio must reach this app on a public HTTPS URL (e.g. the Render deploy). It can't call back to localhost.</li>
+                <li>Trial accounts can only call <a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noopener noreferrer" class="text-[#0067a0] underline">verified numbers</a>. For +91 numbers, enable India under Voice → Geo permissions.</li>
+                <li>Your keys stay in this browser and are sent only when you place a call. The server keeps them in memory for that call and never logs or stores them.</li>
+              </ul>
+            </div>
+          </section>
           <div id="set-model-row" class="card-extra">
             <label for="set-model" class="text-xs font-medium text-slate-700">Model <span class="font-normal text-slate-500">(optional)</span></label>
             <input id="set-model" type="text" autocomplete="off" spellcheck="false" class="set-input mt-1 py-1.5 font-mono" />
@@ -272,7 +317,7 @@
 
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-3">
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-          <span class="flex items-center gap-1"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Browser storage only • Keys never touch our servers</span>
+          <span class="flex items-center gap-1"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Stored in your browser only • never saved on our servers</span>
           <label class="flex items-center gap-1.5"><input id="set-remember" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-400 accent-emerald-600" />Remember on this device</label>
           <button value="clear" formnovalidate id="set-clear" class="rounded-md px-1 py-0.5 text-rose-700 underline hover:bg-rose-50">Disconnect all</button>
         </div>

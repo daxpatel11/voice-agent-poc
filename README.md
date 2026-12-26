@@ -163,6 +163,7 @@ Phone ⇄ Twilio ⇄ WS /api/phone/media (μ-law 8 kHz) ⇄ Deepgram Nova-3 STT 
 
 - **Inbound:** point the Twilio number's *A call comes in* webhook to `POST {PUBLIC_BASE_URL}/api/phone/voice`.
 - **Outbound:** the UI's *Call my phone* calls `POST /api/phone/call`. It only dials numbers in `PHONE_ALLOWED_NUMBERS`.
+- **Your own Twilio (Connectors → Telephony):** a visitor can paste their own Twilio Account SID, Auth Token and number in the browser. *Call my phone* then dials from their account, using their Deepgram key for speech and their active LLM. This mode is outbound only, and the server needs nothing but `PUBLIC_BASE_URL`. The keys are sent only with that request. The server holds them in memory for that one call, at most 5 minutes until answer, and drops them when the media stream starts. They are never logged or stored. This needs a single server instance, because the pending-call registry lives in memory.
 - **Barge-in:** speaking two or more words, or any finalized phrase, over the agent sends Twilio `clear` and cancels the turn. Twilio `mark` acknowledgements record what the caller actually heard. Backchannels ("okay", "yeah") don't interrupt.
 - **Hang-up:** after `end_call` or an opt-out, the server closes the stream once the goodbye has played, and Twilio ends the call.
 - **Security:** the webhook verifies `X-Twilio-Signature`. The media WebSocket only accepts streams started by that webhook, using a short-lived HMAC token bound to the CallSid. Logs mask phone numbers to their last 4 digits.

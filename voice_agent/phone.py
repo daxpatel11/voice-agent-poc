@@ -11,7 +11,8 @@ lives in memory for the life of the socket. This needs a long-lived process (Doc
 Endpoints:
   POST /api/phone/voice   Twilio "A call comes in" webhook (inbound) and answer URL (outbound) → TwiML
   WS   /api/phone/media   Twilio Media Stream for that call
-  POST /api/phone/call    "Call my phone": outbound call, only to numbers in PHONE_ALLOWED_NUMBERS
+  POST /api/phone/call    "Call my phone": outbound call on the server's line (allowlisted numbers) or on
+                          the user's own Twilio account (keys sent from the browser's Telephony connector)
   GET  /api/phone/status  Whether the phone line is configured (for the UI)
 """
 
@@ -25,7 +26,9 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import time
+from dataclasses import dataclass
 from typing import Any, AsyncIterator, Awaitable, Callable, Protocol
 from urllib.parse import parse_qsl, urlencode
 from xml.sax.saxutils import quoteattr
@@ -127,7 +130,6 @@ class STTStream(Protocol):
     async def close(self) -> None: ...
 
 
-STTFactory = Callable[[], Awaitable[STTStream]]
 TTSFn = Callable[[str], AsyncIterator[bytes]]
 
 
@@ -372,6 +374,44 @@ class PhoneCall:
 
 
 # ---------- FastAPI routes -------------------------------------------------------------------------------
+#
+# Two ways to place a call:
+#   - Server line: TWILIO_* / DEEPGRAM_API_KEY in the server env. Inbound + outbound (allowlisted numbers).
+#   - Bring your own key (BYOK): the browser sends the user's own Twilio, Deepgram and LLM keys with
+#     "Call my phone". Outbound only. The keys live in this process's memory for that one call
+#     (PendingCall), are never logged or written anywhere, and are dropped when the call ends or expires.
+
+STTFactory = Callable[[str], Awaitable[STTStream]]  # deepgram key -> live STT stream
+TTSFactory = Callable[[str, str], TTSFn]  # (deepgram key, voice) -> TTS function
+
+SID_RE = re.compile(r"^AC[0-9a-f]{32}$")
+VOICE_RE = re.compile(r"^aura-2-[a-z]+-[a-z]{2}$")
+PENDING_TTL_S = 5 * 60  # time for the callee to answer
+MAX_PENDING = 20
+
+
+@dataclass
+class PendingCall:
+    """A BYOK call between "Call my phone" and the end of its media stream. Holds the user's keys in memory only."""
+    auth_token: str
+    deepgram_key: str
+    llm: LLMProvider
+    agent_id: str
+    voice: str
+    expires: float
+    call_sid: str = ""
+
+    def __repr__(self) -> str:  # never let keys reach a log line or traceback
+        return f"PendingCall(agent_id={self.agent_id!r}, call_sid=…{self.call_sid[-8:]})"
+
+
+_pending: dict[str, PendingCall] = {}
+
+
+def _prune_pending(now: float | None = None) -> None:
+    now = now or time.time()
+    for pid in [k for k, v in _pending.items() if v.expires < now]:
+        _pending.pop(pid, None)
 
 
 def get_phone_llm(settings: Settings = Depends(get_settings)) -> LLMProvider:
@@ -386,12 +426,12 @@ def get_phone_repo(settings: Settings = Depends(get_settings)) -> Repository:
     return _build_repo(settings.data_dir)
 
 
-def get_stt_factory(settings: Settings = Depends(get_settings)) -> STTFactory:
-    return lambda: DeepgramSTT.connect(settings.deepgram_api_key)
+def get_stt_factory() -> STTFactory:
+    return DeepgramSTT.connect
 
 
-def get_tts(settings: Settings = Depends(get_settings)) -> TTSFn:
-    return DeepgramTTS(settings.deepgram_api_key, settings.phone_tts_voice)
+def get_tts_factory() -> TTSFactory:
+    return lambda key, voice: DeepgramTTS(key, voice)
 
 
 def get_twilio_transport() -> httpx.AsyncBaseTransport | None:  # overridden in tests
@@ -401,6 +441,7 @@ def get_twilio_transport() -> httpx.AsyncBaseTransport | None:  # overridden in 
 class CallRequest(BaseModel):
     to: str
     agent_id: str | None = None
+    voice: str | None = None  # Deepgram Aura-2 model for BYOK calls
 
 
 def _agent(settings: Settings, agent_id: str | None) -> AgentConfig:
@@ -420,65 +461,144 @@ def status(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
         "number": settings.twilio_phone_number if not missing else "",
         "outbound": not missing and bool(settings.phone_allowed_numbers),
         "missing": missing,
+        # BYOK only needs Twilio to be able to reach this server.
+        "byok": bool(settings.public_base_url),
     }
 
 
 @router.post("/voice")
 async def voice_webhook(request: Request, settings: Settings = Depends(get_settings),
                         x_twilio_signature: str | None = Header(default=None)) -> Response:
-    if phone_missing(settings):
-        raise HTTPException(503, "Phone line is not configured")
+    pid = request.query_params.get("pc")
+    if pid:
+        _prune_pending()
+        pending = _pending.get(pid)
+        if not pending or not settings.public_base_url:
+            raise HTTPException(404, "Unknown or expired call")
+        auth_token = pending.auth_token
+    else:
+        if phone_missing(settings):
+            raise HTTPException(503, "Phone line is not configured")
+        auth_token = settings.twilio_auth_token
     params = dict(parse_qsl((await request.body()).decode()))
     url = settings.public_base_url + request.url.path + (f"?{request.url.query}" if request.url.query else "")
-    expected = twilio_signature(url, params, settings.twilio_auth_token)
+    expected = twilio_signature(url, params, auth_token)
     if not hmac.compare_digest(x_twilio_signature or "", expected):
         log.warning("phone webhook rejected: bad Twilio signature")
         raise HTTPException(403, "Invalid Twilio signature")
     call_sid = params.get("CallSid", "")
-    agent = _agent(settings, request.query_params.get("agent"))
+    if pid:
+        pending.call_sid = call_sid
+    agent = _agent(settings, pending.agent_id if pid else request.query_params.get("agent"))
     ws_url = re.sub(r"^http", "ws", settings.public_base_url) + "/api/phone/media"
-    log.info("phone call %s %s from=%s to=%s agent=%s", call_sid[-8:], params.get("Direction", "?"),
-             mask_number(params.get("From", "")), mask_number(params.get("To", "")), agent.id)
-    twiml = connect_twiml(ws_url, {"agent": agent.id, "token": make_stream_token(call_sid, settings.state_secret)})
-    return Response(twiml, media_type="application/xml")
+    log.info("phone call %s %s from=%s to=%s agent=%s byok=%s", call_sid[-8:], params.get("Direction", "?"),
+             mask_number(params.get("From", "")), mask_number(params.get("To", "")), agent.id, bool(pid))
+    stream_params = {"agent": agent.id, "token": make_stream_token(call_sid, settings.state_secret)}
+    if pid:
+        stream_params["pc"] = pid
+    return Response(connect_twiml(ws_url, stream_params), media_type="application/xml")
 
 
-@router.post("/call")
-async def call_me(req: CallRequest, settings: Settings = Depends(get_settings),
-                  transport=Depends(get_twilio_transport), x_demo_code: str | None = Header(default=None)) -> dict[str, str]:
-    if missing := phone_missing(settings):
-        raise HTTPException(503, f"Phone line is not configured (missing {', '.join(missing)})")
-    if settings.demo_access_code and not hmac.compare_digest(x_demo_code or "", settings.demo_access_code):
-        raise HTTPException(401, "Invalid or missing demo access code")
-    to = normalize_number(req.to)
-    if not E164.match(to):
-        raise HTTPException(400, "Enter the number in international format, e.g. +919876543210")
-    # Outbound calls need consent (TCPA/TRAI): only numbers the operator explicitly allowed.
-    if to not in settings.phone_allowed_numbers:
-        raise HTTPException(403, "This demo can only call numbers on its allowlist (PHONE_ALLOWED_NUMBERS).")
-    agent = _agent(settings, req.agent_id)
-    answer_url = f"{settings.public_base_url}/api/phone/voice?{urlencode({'agent': agent.id})}"
+async def _place_call(transport, sid: str, token: str, to: str, from_: str, answer_url: str) -> dict[str, str]:
     async with httpx.AsyncClient(transport=transport, timeout=15) as client:
         resp = await client.post(
-            f"{TWILIO_API}/Accounts/{settings.twilio_account_sid}/Calls.json",
-            data={"To": to, "From": settings.twilio_phone_number, "Url": answer_url, "Method": "POST"},
-            auth=(settings.twilio_account_sid, settings.twilio_auth_token),
+            f"{TWILIO_API}/Accounts/{sid}/Calls.json",
+            data={"To": to, "From": from_, "Url": answer_url, "Method": "POST"},
+            auth=(sid, token),
         )
     if resp.status_code >= 300:
         detail = ""
         with contextlib.suppress(Exception):
             detail = resp.json().get("message", "")
         log.warning("outbound call to %s failed: status=%s", mask_number(to), resp.status_code)
+        if resp.status_code == 401:
+            raise HTTPException(502, "Twilio rejected the Account SID / Auth Token. Check them in Connectors → Telephony.")
         raise HTTPException(502, f"Twilio refused the call: {detail or resp.status_code}")
     body = resp.json()
-    log.info("outbound call %s to=%s agent=%s", body.get("sid", "")[-8:], mask_number(to), agent.id)
     return {"call_sid": body.get("sid", ""), "status": body.get("status", "")}
+
+
+@router.post("/call")
+async def call_me(
+    req: CallRequest,
+    settings: Settings = Depends(get_settings),
+    transport=Depends(get_twilio_transport),
+    x_demo_code: str | None = Header(default=None),
+    x_twilio_sid: str | None = Header(default=None),
+    x_twilio_token: str | None = Header(default=None),
+    x_twilio_from: str | None = Header(default=None),
+    x_deepgram_key: str | None = Header(default=None),
+    x_llm_provider: str | None = Header(default=None),
+    x_llm_key: str | None = Header(default=None),
+    x_llm_model: str | None = Header(default=None),
+) -> dict[str, str]:
+    to = normalize_number(req.to)
+    if not E164.match(to):
+        raise HTTPException(400, "Enter the number in international format, e.g. +919876543210")
+    agent = _agent(settings, req.agent_id)
+
+    if x_twilio_sid or x_twilio_token:
+        return await _byok_call(req, to, agent, settings, transport, x_demo_code, x_twilio_sid, x_twilio_token,
+                                x_twilio_from, x_deepgram_key, x_llm_provider, x_llm_key, x_llm_model)
+
+    if missing := phone_missing(settings):
+        raise HTTPException(503, f"Phone line is not configured (missing {', '.join(missing)})")
+    if settings.demo_access_code and not hmac.compare_digest(x_demo_code or "", settings.demo_access_code):
+        raise HTTPException(401, "Invalid or missing demo access code")
+    # Outbound calls need consent (TCPA/TRAI): the server's own line only calls numbers the operator allowed.
+    if to not in settings.phone_allowed_numbers:
+        raise HTTPException(403, "This demo can only call numbers on its allowlist (PHONE_ALLOWED_NUMBERS).")
+    answer_url = f"{settings.public_base_url}/api/phone/voice?{urlencode({'agent': agent.id})}"
+    result = await _place_call(transport, settings.twilio_account_sid, settings.twilio_auth_token, to,
+                               settings.twilio_phone_number, answer_url)
+    log.info("outbound call %s to=%s agent=%s", result["call_sid"][-8:], mask_number(to), agent.id)
+    return result
+
+
+async def _byok_call(req, to, agent, settings, transport, demo_code, sid, token, from_, dg_key,
+                     llm_provider, llm_key, llm_model) -> dict[str, str]:
+    """Outbound call on the user's own Twilio account, with their own speech and LLM keys."""
+    from .app import get_llm, _uses_own_llm  # lazy: app imports this module
+
+    if not settings.public_base_url:
+        raise HTTPException(503, "Phone calls need this app on a public HTTPS URL (e.g. Render), so Twilio can reach it.")
+    sid, token, from_ = (sid or "").strip(), (token or "").strip(), normalize_number(from_ or "")
+    if not SID_RE.match(sid) or not token:
+        raise HTTPException(400, "Enter your Twilio Account SID (AC…) and Auth Token in Connectors → Telephony.")
+    if not E164.match(from_):
+        raise HTTPException(400, "Enter your Twilio phone number in international format in Connectors → Telephony.")
+    if not (dg_key or "").strip():
+        raise HTTPException(400, "Phone calls use Deepgram for speech. Add a Deepgram key in Connectors.")
+    # The server's own LLM key is still protected by the access code; the user's own key or the demo is not.
+    if settings.demo_access_code and not _uses_own_llm(llm_provider, llm_key) and not hmac.compare_digest(
+        demo_code or "", settings.demo_access_code
+    ):
+        raise HTTPException(401, "Invalid or missing demo access code")
+    llm = get_llm(settings, llm_provider, llm_key, llm_model)
+    voice = req.voice if req.voice and VOICE_RE.match(req.voice) else settings.phone_tts_voice
+
+    _prune_pending()
+    if len(_pending) >= MAX_PENDING:
+        raise HTTPException(429, "Too many calls in progress. Try again in a few minutes.")
+    pid = secrets.token_urlsafe(16)
+    _pending[pid] = PendingCall(auth_token=token, deepgram_key=dg_key.strip(), llm=llm, agent_id=agent.id,
+                                voice=voice, expires=time.time() + PENDING_TTL_S)
+    answer_url = f"{settings.public_base_url}/api/phone/voice?{urlencode({'pc': pid})}"
+    try:
+        result = await _place_call(transport, sid, token, to, from_, answer_url)
+    except HTTPException:
+        _pending.pop(pid, None)
+        raise
+    log.info("outbound call %s to=%s agent=%s byok=True provider_id=%s model=%s", result["call_sid"][-8:],
+             mask_number(to), agent.id, getattr(llm, "provider_id", "?"), getattr(llm, "model", "?"))
+    return result
 
 
 @router.websocket("/media")
 async def media_stream(ws: WebSocket, settings: Settings = Depends(get_settings),
-                       llm: LLMProvider = Depends(get_phone_llm), repo: Repository = Depends(get_phone_repo),
-                       stt_factory: STTFactory = Depends(get_stt_factory), tts: TTSFn = Depends(get_tts)) -> None:
+                       server_llm: LLMProvider = Depends(get_phone_llm), repo: Repository = Depends(get_phone_repo),
+                       stt_factory: STTFactory = Depends(get_stt_factory),
+                       tts_factory: TTSFactory = Depends(get_tts_factory)) -> None:
     await ws.accept()
     start: dict[str, Any] | None = None
     with contextlib.suppress(WebSocketDisconnect, asyncio.TimeoutError):
@@ -496,8 +616,18 @@ async def media_stream(ws: WebSocket, settings: Settings = Depends(get_settings)
         log.warning("phone media stream rejected: bad token")
         await ws.close(1008)
         return
+    if pid := params.get("pc"):
+        pending = _pending.pop(pid, None)  # one stream per BYOK call; the keys leave the registry here
+        if not pending or pending.call_sid != call_sid:
+            log.warning("phone media stream rejected: unknown BYOK call")
+            await ws.close(1008)
+            return
+        llm, dg_key, voice, agent_id = pending.llm, pending.deepgram_key, pending.voice, pending.agent_id
+    else:
+        llm, dg_key, voice, agent_id = server_llm, settings.deepgram_api_key, settings.phone_tts_voice, params.get("agent")
     stream_sid = start.get("streamSid", "")
-    agent = _agent(settings, params.get("agent"))
+    agent = _agent(settings, agent_id)
+    tts = tts_factory(dg_key, voice)
     send_lock = asyncio.Lock()
     closed = asyncio.Event()
 
@@ -513,9 +643,11 @@ async def media_stream(ws: WebSocket, settings: Settings = Depends(get_settings)
 
     call = PhoneCall(send, hangup, agent, llm, repo, tts, call_label=call_sid[-8:])
     try:
-        stt = await stt_factory()
+        stt = await stt_factory(dg_key)
     except Exception as exc:  # noqa: BLE001
         log.warning("phone call %s: speech recognition unavailable (%s)", call.label, type(exc).__name__)
+        if isinstance(tts, DeepgramTTS):
+            await tts.aclose()
         await ws.close(1011)
         return
 
@@ -541,7 +673,7 @@ async def media_stream(ws: WebSocket, settings: Settings = Depends(get_settings)
     call.start()
     tasks = [asyncio.create_task(pump_stt()), asyncio.create_task(pump_twilio()), asyncio.create_task(closed.wait())]
     try:
-        _, pending = await asyncio.wait(tasks, timeout=MAX_CALL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait(tasks, timeout=MAX_CALL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
         if call.hanging_up:  # let the goodbye's last frames flush before the socket closes
             await asyncio.sleep(0.5)
     finally:
