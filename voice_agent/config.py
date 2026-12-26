@@ -40,6 +40,15 @@ class Settings:
     demo_access_code: str
     data_dir: Path
     agents_dir: Path
+    # Telephony (Twilio Media Streams + Deepgram). All optional; the phone line is off until they're set.
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_phone_number: str = ""
+    public_base_url: str = ""  # e.g. https://abc.ngrok-free.app: what Twilio uses to reach this server
+    phone_allowed_numbers: tuple[str, ...] = ()  # outbound "call me" only dials these (E.164)
+    phone_agent_id: str = "cart-recovery"
+    deepgram_api_key: str = ""
+    phone_tts_voice: str = "aura-2-thalia-en"
 
 
 @lru_cache
@@ -63,4 +72,13 @@ def get_settings() -> Settings:
         demo_access_code=env("DEMO_ACCESS_CODE", ""),
         data_dir=Path(env("DATA_DIR", str(ROOT_DIR / "data"))),
         agents_dir=Path(env("AGENTS_DIR", str(ROOT_DIR / "voice_agent" / "agents"))),
+        twilio_account_sid=env("TWILIO_ACCOUNT_SID", ""),
+        twilio_auth_token=env("TWILIO_AUTH_TOKEN", ""),
+        twilio_phone_number=env("TWILIO_PHONE_NUMBER", ""),
+        # Render sets RENDER_EXTERNAL_URL (https://<service>.onrender.com) automatically.
+        public_base_url=(env("PUBLIC_BASE_URL") or env("RENDER_EXTERNAL_URL", "")).rstrip("/"),
+        phone_allowed_numbers=tuple(n.strip() for n in env("PHONE_ALLOWED_NUMBERS", "").split(",") if n.strip()),
+        phone_agent_id=env("PHONE_AGENT_ID", "cart-recovery"),
+        deepgram_api_key=env("DEEPGRAM_API_KEY", ""),
+        phone_tts_voice=env("PHONE_TTS_VOICE", "aura-2-thalia-en"),
     )

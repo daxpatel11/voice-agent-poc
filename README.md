@@ -153,6 +153,35 @@ Open **Connectors** and paste a Deepgram key (speech-to-text: Nova-3) and an Ele
 - **Fallbacks:** if Deepgram fails, the app uses browser speech recognition; if ElevenLabs fails, it uses the browser voice. A banner says so.
 - **Shared demos:** browser-held vendor keys suit a personal POC only. For a shared demo, mint short-lived tokens on the server.
 
+## Phone calls (Twilio)
+
+The same agent works on a real phone line. The whole call loop runs on the server, so no browser is involved:
+
+```
+Phone ⇄ Twilio ⇄ WS /api/phone/media (μ-law 8 kHz) ⇄ Deepgram Nova-3 STT → run_turn() → Deepgram Aura-2 TTS (μ-law 8 kHz)
+```
+
+- **Inbound:** point the Twilio number's *A call comes in* webhook to `POST {PUBLIC_BASE_URL}/api/phone/voice`.
+- **Outbound:** the UI's *Call my phone* calls `POST /api/phone/call`. It only dials numbers in `PHONE_ALLOWED_NUMBERS`.
+- **Barge-in:** speaking two or more words, or any finalized phrase, over the agent sends Twilio `clear` and cancels the turn. Twilio `mark` acknowledgements record what the caller actually heard. Backchannels ("okay", "yeah") don't interrupt.
+- **Hang-up:** after `end_call` or an opt-out, the server closes the stream once the goodbye has played, and Twilio ends the call.
+- **Security:** the webhook verifies `X-Twilio-Signature`. The media WebSocket only accepts streams started by that webhook, using a short-lived HMAC token bound to the CallSid. Logs mask phone numbers to their last 4 digits.
+
+Run it locally:
+
+```bash
+cp .env.example .env    # fill TWILIO_*, DEEPGRAM_API_KEY, LLM_API_KEY, PHONE_ALLOWED_NUMBERS, STATE_SECRET
+ngrok http 8000         # or any HTTPS tunnel you're allowed to use; copy the URL into PUBLIC_BASE_URL
+uv run uvicorn api.index:app --port 8000
+# Twilio Console → Phone Numbers → your number → Voice → A call comes in: Webhook, POST {PUBLIC_BASE_URL}/api/phone/voice
+```
+
+Notes:
+
+- **Trial accounts:** calls start with Twilio's trial message, and outbound calls only reach verified numbers.
+- **India:** calling a +91 number needs India enabled under Voice → Settings → Geo permissions.
+- **Hosting:** Vercel can't host the media WebSocket. Use Render (see Deploy) or any container host.
+
 ## Add an agent
 
 Add a file `voice_agent/agents/<name>.yaml` (copy `cart_recovery.yaml`). It defines the persona, goal, ordered `steps`, allowed `tools`, `guardrails`, `languages` and `sample_transcript`. It shows up in the left panel automatically.
@@ -197,6 +226,18 @@ The scripted conversations cover the yes, no, "not now", off-topic, opt-out and 
 4. Run `scripts/smoke.sh https://<app>.vercel.app <code>`.
 
 `maxDuration` is 60s. A turn normally completes in 1–4s.
+
+### Render (free; UI, API and phone calls in one service)
+
+Vercel can't host the phone path, because the call needs a WebSocket held open. Render's free Docker service can.
+
+1. Push this repo to GitHub, a private repo is fine.
+2. In Render, go to New → Blueprint, then pick the repo. `render.yaml` defines the service.
+3. Fill in the prompted values: `LLM_API_KEY`, `DEMO_ACCESS_CODE`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `PHONE_ALLOWED_NUMBERS` and `DEEPGRAM_API_KEY`. `STATE_SECRET` is generated. `PUBLIC_BASE_URL` defaults to Render's `RENDER_EXTERNAL_URL`.
+4. In Twilio Console, open Phone Numbers → your number → Voice. Set *A call comes in* to Webhook, `POST https://<service>.onrender.com/api/phone/voice`.
+5. Open `https://<service>.onrender.com`. The phone card should say **Live**. Run `scripts/smoke.sh https://<service>.onrender.com <code>`.
+
+The free tier sleeps after about 15 minutes idle, and waking takes about a minute. Twilio gives up on a webhook after about 15 s, so open the site before dialing in. *Call my phone* wakes the service itself.
 
 ### Any container host
 

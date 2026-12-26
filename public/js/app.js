@@ -11,6 +11,7 @@ import { Orb } from "./orb.js";
 import { VoiceSession } from "./voice.js";
 import { loadSilero } from "./silero.js";
 import { PipelineView } from "./pipeline.js";
+import { initPhone } from "./phone.js";
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -339,8 +340,10 @@ const ui = {
   },
 };
 
-async function ensureAccessCode() {
-  if (!config.access_code_required || sessionStorage.getItem("demoCode") || Object.keys(turnHeaders()).length) return true;
+/** force: phone calls always use the server's keys, so they need the code even when the visitor brought their own. */
+async function ensureAccessCode({ force = false } = {}) {
+  if (!config.access_code_required || sessionStorage.getItem("demoCode")) return true;
+  if (!force && Object.keys(turnHeaders()).length) return true;
   els.codeInput.value = "";
   els.dialog.showModal();
   const result = await new Promise((r) => els.dialog.addEventListener("close", () => r(els.dialog.returnValue), { once: true }));
@@ -764,6 +767,11 @@ async function boot() {
   els.callBtn.disabled = false;
   renderSettingsLabel();
   selectAgent(agents[0].id);
+  initPhone({
+    getAgentId: () => agent?.id,
+    getAccessCode: async () => ((await ensureAccessCode({ force: true })) ? sessionStorage.getItem("demoCode") || "" : null),
+    onAccessDenied: () => sessionStorage.removeItem("demoCode"),
+  });
 }
 
 boot();

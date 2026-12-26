@@ -221,6 +221,10 @@ def create_app() -> FastAPI:
             raise HTTPException(exc.status, str(exc)) from exc
         return StreamingResponse(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
+    from .phone import router as phone_router
+
+    app.include_router(phone_router)
+
     public_dir = ROOT_DIR / "public"
     if public_dir.is_dir():  # local dev + containers; on Vercel the CDN serves public/ directly
 

@@ -1,4 +1,5 @@
-# Generic container image (any container host: Cloud Run, ECS, Azure Container Apps, Fly, Render, k8s).
+# Generic container image (any container host: Render via render.yaml, Cloud Run, ECS, Azure Container Apps, Fly, k8s).
+# Hosts that inject $PORT (Render, Cloud Run) override the default below.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000

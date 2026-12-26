@@ -10,6 +10,7 @@ hdr=(-H "Content-Type: application/json")
 [[ -n "$CODE" ]] && hdr+=(-H "X-Demo-Code: $CODE")
 
 echo "== health";  curl -fsS "$BASE/api/health"; echo
+echo "== phone";   curl -fsS "$BASE/api/phone/status" | python3 -c 'import json,sys;s=json.load(sys.stdin);print(" enabled:",s["enabled"],"outbound:",s["outbound"],"missing:",", ".join(s["missing"]) or "-")'
 echo "== agents";  curl -fsS "$BASE/api/agents" | python3 -c 'import json,sys;[print(" -",a["id"],"/",a["persona"]["name"]) for a in json.load(sys.stdin)]'
 
 turn() { # $1=history json, $2=state token or null, $3=user text

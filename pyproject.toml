@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "uvicorn>=0.30",
+    "websockets>=14",
 ]
 
 [dependency-groups]
